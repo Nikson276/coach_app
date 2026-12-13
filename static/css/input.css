@@ -1,0 +1,156 @@
+/*
+ * Исходник стилей. Собранный файл — static/css/app.css (лежит в репозитории).
+ * Пересборка: `npm run build:css` (или `npm run watch:css` при правке вёрстки).
+ *
+ * Цвета берём из переменных Telegram (--tg-theme-*) с фолбэками: внутри
+ * Mini App страница подстраивается под тему клиента автоматически, в обычном
+ * браузере работают светлые/тёмные фолбэки. Tailwind отвечает за раскладку
+ * (flex, grid, отступы), компонентные классы — за внешний вид.
+ */
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: var(--tg-theme-bg-color, #f4f5f7);
+  --fg: var(--tg-theme-text-color, #1d1f22);
+  --muted: var(--tg-theme-hint-color, #6b7280);
+  --card: var(--tg-theme-secondary-bg-color, #ffffff);
+  --line: var(--tg-theme-section-separator-color, #e5e7eb);
+  --primary: var(--tg-theme-button-color, #2563eb);
+  --primary-fg: var(--tg-theme-button-text-color, #ffffff);
+  --link: var(--tg-theme-link-color, #2563eb);
+  --danger: var(--tg-theme-destructive-text-color, #dc2626);
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    @apply antialiased;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  [x-cloak] { display: none !important; }
+}
+
+@layer components {
+  .page {
+    @apply mx-auto flex w-full max-w-xl flex-col gap-4 px-4 pb-10 pt-4;
+    padding-bottom: calc(2.5rem + env(safe-area-inset-bottom));
+  }
+  .page-narrow { @apply max-w-lg; }
+
+  .card {
+    @apply rounded-2xl p-4 shadow-sm;
+    background: var(--card);
+    border: 1px solid var(--line);
+  }
+  .card.center { @apply items-center text-center; }
+
+  .h1 { @apply text-xl font-bold leading-snug; }
+  .h2 { @apply text-base font-semibold; }
+  .muted { color: var(--muted); }
+  .small { @apply text-sm; }
+  .center-text { @apply text-center; }
+  .emoji { @apply text-4xl; }
+
+  .row-between { @apply flex flex-wrap items-center justify-between gap-2; }
+  .stack { @apply flex flex-col gap-4; }
+  .stack-s { @apply flex flex-col gap-3; }
+
+  .badge {
+    @apply rounded-full px-2.5 py-1 text-xs font-medium;
+    color: var(--muted);
+    border: 1px solid var(--line);
+  }
+  .badge-ok {
+    color: #16a34a;
+    border-color: #16a34a55;
+  }
+
+  .btn {
+    @apply inline-flex w-full items-center justify-center gap-2 rounded-xl px-4
+           text-base font-semibold transition select-none;
+    min-height: 3rem;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .btn:disabled { @apply opacity-50; }
+  .btn-primary { background: var(--primary); color: var(--primary-fg); }
+  .btn-primary:active { @apply opacity-80; }
+  .btn-secondary {
+    background: transparent;
+    color: var(--primary);
+    border: 1.5px solid var(--primary);
+  }
+  .btn-danger { background: var(--danger); color: #fff; }
+  .btn-inline { @apply w-auto px-3; min-height: 2.25rem; }
+  .btn-submit { @apply mt-2; }
+
+  .btn-link {
+    @apply bg-transparent p-0 underline-offset-2 hover:underline;
+    color: var(--link);
+    font: inherit;
+  }
+  .btn-link.danger { color: var(--danger); }
+
+  .input {
+    @apply w-full rounded-xl px-4 text-base outline-none;
+    min-height: 3rem;
+    background: var(--bg);
+    color: var(--fg);
+    border: 1.5px solid var(--line);
+    font-size: 16px; /* 16px+ — iOS не зумит поле при фокусе */
+  }
+  .input:focus { border-color: var(--primary); }
+  textarea.input { @apply py-3; min-height: 5rem; }
+
+  .label { @apply mb-1 block text-sm font-medium; }
+  .field { @apply mb-3; }
+  .fields { @apply mt-3 flex flex-col gap-0 border-t pt-3; border-color: var(--line); }
+  .field-error { @apply mt-1 text-sm; color: var(--danger); }
+
+  .phone-input { @apply mb-3 tracking-wide; }
+
+  .member-card { @apply transition-opacity; }
+  .member-selected { border-color: var(--primary); }
+  .member-head { @apply flex flex-wrap items-center gap-3; }
+  .member-name { @apply text-base font-medium; }
+  .checkbox { @apply h-6 w-6 accent-current; }
+
+  .fieldset { @apply rounded-xl p-3; border: 1px solid var(--line); }
+  .check { @apply flex items-center gap-2 py-1.5 text-base; }
+  .check input { @apply h-5 w-5; }
+
+  .flash {
+    @apply rounded-2xl px-4 py-3 text-sm shadow-sm;
+    background: var(--card);
+    border: 1px solid var(--line);
+    color: var(--fg);
+    word-break: break-word;
+  }
+
+  /* список записавшихся (мобильные карточки) */
+  .reg-list { @apply flex flex-col gap-3 lg:hidden; }
+  .reg-item {
+    @apply flex flex-col gap-1 rounded-xl p-3;
+    border: 1px solid var(--line);
+  }
+  .reg-number { @apply text-base; }
+  .confirm-row { @apply flex flex-wrap items-center gap-2; }
+
+  /* таблица (десктоп) */
+  .table-wrap { @apply hidden overflow-x-auto lg:block; }
+  .reg-table { @apply w-full text-left text-sm; border-collapse: collapse; }
+  .reg-table th, .reg-table td { @apply border-b px-2 py-2; border-color: var(--line); }
+  .reg-table th { @apply font-semibold; color: var(--muted); }
+
+  .event-list { @apply flex flex-col; }
+  .event-link { @apply flex flex-col gap-0.5 py-3; }
+  .event-link + .event-link { border-top: 1px solid var(--line); }
+  .event-title { @apply font-medium; color: var(--link); }
+  .phone-link { color: var(--link); }
+
+  .result-list { @apply my-2 list-disc pl-5 text-left; }
+}

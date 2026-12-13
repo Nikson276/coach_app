@@ -1,0 +1,36 @@
+services:
+  app:
+    build: .
+    env_file:
+      # .env не обязателен: переменные можно задать в окружении
+      - path: .env
+        required: false
+    volumes:
+      - data:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=5)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Автоматический HTTPS (Let's Encrypt). Нужен профиль prod и домен,
+  # указывающий A-записью на сервер: DOMAIN=domen.ru docker compose --profile prod up -d
+  caddy:
+    image: caddy:2
+    profiles: ["prod"]
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  data:
+  caddy_data:
+  caddy_config:

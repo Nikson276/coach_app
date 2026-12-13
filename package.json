@@ -1,0 +1,12 @@
+{
+  "name": "coach_app-frontend",
+  "private": true,
+  "description": "Сборка CSS для coach_app. Node нужен только для пересборки стилей, в деплое его нет.",
+  "scripts": {
+    "build:css": "tailwindcss -i static/css/input.css -o static/css/app.css --minify",
+    "watch:css": "tailwindcss -i static/css/input.css -o static/css/app.css --watch"
+  },
+  "devDependencies": {
+    "tailwindcss": "^3.4.17"
+  }
+}

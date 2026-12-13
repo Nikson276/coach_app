@@ -1,0 +1,10 @@
+🥋 {{ event.title }}
+
+📅 {{ event.event_date }}
+{% if event.location %}📍 {{ event.location }}
+{% endif %}
+{% if event.description %}
+{{ event.description }}
+
+{% endif %}Записаться: {{ app_url }}
+Открывается в любом браузере, внутри Telegram тоже работает.

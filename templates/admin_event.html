@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% block title %}{{ event.title }} — список участников{% endblock %}
+{% block body %}
+<script>window.BOOTSTRAP = { data: {{ rows_json | safe }} };</script>
+<main class="page" x-data="adminEventPage()">
+  <p><a class="btn-link" href="/admin">← Все события</a></p>
+
+  {% if msg %}
+  <div class="flash" role="status">
+    {{ msg }}
+    {% if link %}<p><a class="btn-link" href="{{ link }}" rel="noopener">{{ link }}</a></p>{% endif %}
+  </div>
+  {% endif %}
+
+  <section class="card">
+    <div class="row-between">
+      <h1 class="h1">{{ event.title }}</h1>
+      <span class="badge {% if event.is_active %}badge-ok{% endif %}">{{ "запись открыта" if event.is_active else "запись закрыта" }}</span>
+    </div>
+    <p class="muted">📅 {{ event.event_date }}{% if event.location %} · 📍 {{ event.location }}{% endif %}</p>
+    {% if event.description %}<p class="muted">{{ event.description }}</p>{% endif %}
+    <p class="muted small">Записей: {{ rows | length }}</p>
+    <form method="post" action="/admin/events/{{ event.id }}/toggle">
+      <button class="btn btn-secondary" type="submit">
+        {{ "Закрыть приём заявок" if event.is_active else "Открыть приём заявок" }}
+      </button>
+    </form>
+  </section>
+
+  {# ── Публикация ──────────────────────────────────────────────── #}
+  <section class="card">
+    <h2 class="h2">Опубликовать</h2>
+    <div class="stack-s">
+      <button class="btn btn-secondary" type="button" @click="copy('vkPost')">
+        <span x-show="copied !== 'vkPost'">Скопировать текст и ссылку для ВК / Max</span>
+        <span x-show="copied === 'vkPost'" x-cloak>✓ Скопировано</span>
+      </button>
+      <button class="btn btn-secondary" type="button" @click="copy('tgPost')">
+        <span x-show="copied !== 'tgPost'">Скопировать пост для Telegram</span>
+        <span x-show="copied === 'tgPost'" x-cloak>✓ Скопировано</span>
+      </button>
+      <form method="post" action="/admin/events/{{ event.id }}/send-to-bot">
+        <button class="btn btn-secondary" type="submit" {% if not bot_configured %}disabled title="Бот выключен (BOT_MODE=off)"{% endif %}>
+          Отправить мне в Telegram (переслать в чат)
+        </button>
+      </form>
+    </div>
+    <p class="muted small">Кнопка в посте открывает форму записи прямо в Telegram; прямая ссылка — в любом браузере.</p>
+  </section>
+
+  {# ── Список участников ───────────────────────────────────────── #}
+  <section class="card">
+    <div class="row-between">
+      <h2 class="h2">Участники</h2>
+      <button class="btn btn-secondary btn-inline" type="button" @click="copy('chatList')">
+        <span x-show="copied !== 'chatList'">Скопировать списком для чата</span>
+        <span x-show="copied === 'chatList'" x-cloak>✓ Скопировано</span>
+      </button>
+    </div>
+
+    {% if rows %}
+    {# мобильный: карточки #}
+    <ul class="reg-list">
+      {% for row in rows %}
+      <li class="reg-item">
+        <div class="row-between">
+          <span class="reg-number">{{ loop.index }}. <strong>{{ row.full_name }}</strong></span>
+          <span class="muted small">{{ "TG" if row.source == "telegram" else "сайт" }}</span>
+        </div>
+        <div class="muted small">
+          {% if event.req_birth_date and row.birth_date %}ДР: {{ row.birth_date }}{% endif %}
+          {% if event.req_age and row.age %}{{ " · " if event.req_birth_date and row.birth_date }}{{ row.age }} лет{% endif %}
+          {% if event.req_weight and row.weight %} · {{ row.weight }} кг{% endif %}
+          {% if event.req_height_size and row.height_size %} · рост/размер: {{ row.height_size }}{% endif %}
+          {% if event.req_belt and row.belt_kyu %} · {{ row.belt_kyu }}{% endif %}
+          {% if event.req_comment and row.comment %} · {{ row.comment }}{% endif %}
+        </div>
+        <div class="muted small">Телефон: <a class="phone-link" href="tel:{{ row.phone }}">{{ row.phone_pretty }}</a></div>
+        {% if deleting == row.id %}
+        <div class="confirm-row">
+          <span class="muted small">Удалить запись?</span>
+          <form method="post" action="/admin/events/{{ event.id }}/registrations/{{ row.id }}/delete">
+            <button class="btn btn-danger btn-inline" type="submit">Да, удалить</button>
+          </form>
+          <button class="btn-link" type="button" @click="deleting = null">отмена</button>
+        </div>
+        {% else %}
+        <button class="btn-link danger" type="button" @click="deleting = {{ row.id }}">удалить</button>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+
+    {# десктоп: таблица #}
+    <div class="table-wrap">
+      <table class="reg-table">
+        <thead>
+          <tr>
+            <th>#</th><th>ФИО</th>
+            {% if event.req_birth_date %}<th>Дата рожд.</th>{% endif %}
+            {% if event.req_age %}<th>Возраст</th>{% endif %}
+            {% if event.req_weight %}<th>Вес, кг</th>{% endif %}
+            {% if event.req_height_size %}<th>Рост/размер</th>{% endif %}
+            {% if event.req_belt %}<th>Кю/пояс</th>{% endif %}
+            {% if event.req_comment %}<th>Примечание</th>{% endif %}
+            <th>Телефон</th><th>Источник</th><th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+          <tr>
+            <td>{{ loop.index }}</td><td>{{ row.full_name }}</td>
+            {% if event.req_birth_date %}<td>{{ row.birth_date }}</td>{% endif %}
+            {% if event.req_age %}<td>{{ row.age }}</td>{% endif %}
+            {% if event.req_weight %}<td>{{ row.weight }}</td>{% endif %}
+            {% if event.req_height_size %}<td>{{ row.height_size }}</td>{% endif %}
+            {% if event.req_belt %}<td>{{ row.belt_kyu }}</td>{% endif %}
+            {% if event.req_comment %}<td>{{ row.comment }}</td>{% endif %}
+            <td><a href="tel:{{ row.phone }}">{{ row.phone_pretty }}</a></td>
+            <td>{{ "TG" if row.source == "telegram" else "сайт" }}</td>
+            <td>
+              {% if deleting == row.id %}
+              <form method="post" action="/admin/events/{{ event.id }}/registrations/{{ row.id }}/delete">
+                <button class="btn btn-danger btn-inline" type="submit">Удалить?</button>
+              </form>
+              {% else %}
+              <button class="btn-link danger" type="button" @click="deleting = {{ row.id }}">удалить</button>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted">Пока никто не записался.</p>
+    {% endif %}
+  </section>
+
+  {# ── Экспорт ─────────────────────────────────────────────────── #}
+  <section class="card">
+    <h2 class="h2">Экспорт</h2>
+    <div class="stack-s">
+      <a class="btn btn-secondary" href="{{ xlsx_url }}" download>Скачать Excel (.xlsx)</a>
+      <form method="post" action="/admin/event/{{ event.id }}/export/google">
+        <button class="btn btn-secondary" type="submit"
+                {% if not google_configured %}disabled title="Сначала привяжите Google-аккаунт — см. README"{% endif %}>
+          Сохранить в Google Docs
+        </button>
+      </form>
+      {% if not google_configured %}
+      <p class="muted small">Кнопка неактивна: Google-аккаунт не привязан. Как привязать — раздел «Google Drive» в README.</p>
+      {% endif %}
+    </div>
+  </section>
+</main>
+{% endblock %}

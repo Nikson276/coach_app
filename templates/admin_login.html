@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Кабинет тренера — вход{% endblock %}
+{% block body %}
+<main class="page page-narrow">
+  <div class="card">
+    <h1 class="h1">Кабинет тренера</h1>
+    <p class="muted">Введите секретный токен из файла <code>.env</code> на сервере.</p>
+    {% if error %}<p class="field-error">{{ error }}</p>{% endif %}
+    <form method="post" action="/admin/login">
+      <input class="input" type="password" name="token" placeholder="Токен администратора" autocomplete="current-password" required>
+      <button class="btn btn-primary" type="submit">Войти</button>
+    </form>
+    <p class="muted small">
+      Можно просто открыть ссылку вида
+      <code>/admin?token=ВАШ_ТОКЕН</code> — впустим и так.
+    </p>
+  </div>
+</main>
+{% endblock %}

@@ -1,0 +1,149 @@
+"""Публичные страницы: лендинг и карточка события (работает и в TG Mini App, и в браузере)."""
+
+
+import json
+from typing import Optional
+
+from fastapi import APIRouter, Request
+from fastapi.responses import RedirectResponse
+from fastapi.templating import Jinja2Templates
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
+
+from auth import format_phone, read_family_account_id
+from config import Settings
+from models import Account, Event, Member, Registration
+
+router = APIRouter()
+templates = Jinja2Templates(directory="templates")
+
+
+def event_public_dict(event: Event) -> dict:
+    """Данные события для страницы и bootstrap JSON: только то, что нужно родителю."""
+    return {
+        "slug": event.slug,
+        "title": event.title,
+        "event_date": event.event_date,
+        "location": event.location or "",
+        "description": event.description or "",
+        "is_active": event.is_active,
+        "req_age": event.req_age,
+        "req_weight": event.req_weight,
+        "req_height_size": event.req_height_size,
+        "req_birth_date": event.req_birth_date,
+        "req_belt": event.req_belt,
+        "req_comment": event.req_comment,
+    }
+
+
+async def family_me(
+    request: Request, session, event: Optional[Event], account_id: Optional[int] = None
+) -> Optional[dict]:
+    """Данные своей семьи для bootstrap: профили + заявки на это событие.
+
+    account_id можно передать явно (только что вошедший пользователь —
+    cookie на request ещё не виден).
+    """
+    settings: Settings = request.app.state.settings
+    if account_id is None:
+        account_id = read_family_account_id(request, settings)
+    if account_id is None:
+        return None
+    account = await session.get(Account, account_id)
+    if account is None:
+        return None
+
+    registrations_by_member: dict[int, Registration] = {}
+    if event is not None:
+        result = await session.execute(
+            select(Registration).where(Registration.event_id == event.id)
+        )
+        registrations_by_member = {r.member_id: r for r in result.scalars()}
+
+    result = await session.execute(
+        select(Member)
+        .where(Member.account_id == account_id)
+        .options(selectinload(Member.registrations))
+        .order_by(Member.id)
+    )
+    members = []
+    for member in result.scalars():
+        registration = registrations_by_member.get(member.id)
+        members.append(
+            {
+                "id": member.id,
+                "full_name": member.full_name,
+                "birth_date": member.birth_date or "",
+                "belt_kyu": member.belt_kyu or "",
+                "registered": registration is not None,
+                "registration": (
+                    {
+                        "age": registration.age or "",
+                        "weight": registration.weight or "",
+                        "height_size": registration.height_size or "",
+                        "birth_date": registration.birth_date or "",
+                        "belt_kyu": registration.belt_kyu or "",
+                        "comment": registration.comment or "",
+                    }
+                    if registration
+                    else None
+                ),
+            }
+        )
+    return {"phone": format_phone(account.phone), "members": members}
+
+
+def bootstrap_json(payload: dict) -> str:
+    """JSON для встраивания в <script>: `<` экранируем, чтобы строка
+    вида `</script>` в названии события не разорвала тег."""
+    dumped = json.dumps(payload, ensure_ascii=False)
+    return dumped.replace("<", "\\u003c")
+
+
+@router.get("/")
+async def index(request: Request):
+    """Лендинг. Прямая ссылка Mini App открывает / с tgWebAppStartParam —
+    сразу переходим на страницу события."""
+    start_param = request.query_params.get("tgWebAppStartParam") or request.query_params.get(
+        "startapp"
+    )
+    if start_param:
+        return RedirectResponse(f"/e/{start_param}", status_code=302)
+    return templates.TemplateResponse(
+        request,
+        "index.html",
+        {"bootstrap": bootstrap_json({"event": None, "me": None})},
+    )
+
+
+@router.get("/e/{slug}")
+async def event_page(request: Request, slug: str):
+    settings: Settings = request.app.state.settings
+    sessionmaker = request.app.state.sessionmaker
+    async with sessionmaker() as session:
+        result = await session.execute(select(Event).where(Event.slug == slug))
+        event = result.scalar_one_or_none()
+        me = None
+        if event is not None:
+            me = await family_me(request, session, event)
+
+    if event is None:
+        return templates.TemplateResponse(request, "error.html", {"message": "Событие не найдено"}, status_code=404)
+
+    start_param = request.query_params.get("tgWebAppStartParam")
+    bootstrap = {
+        "event": event_public_dict(event),
+        "me": me,
+        "inTelegram": request.query_params.get("tgWebAppStartParam") is not None
+        or "telegram" in request.headers.get("user-agent", "").lower(),
+        "startParam": start_param,
+        "tgDirectLink": settings.TG_DIRECT_LINK,
+    }
+    response = templates.TemplateResponse(
+        request,
+        "event.html",
+        {"bootstrap": bootstrap_json(bootstrap), "event": event},
+    )
+    # страница персональная (cookie-сессия) — не кэшируем
+    response.headers["Cache-Control"] = "no-store"
+    return response

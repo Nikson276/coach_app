@@ -1,0 +1,226 @@
+{% extends "base.html" %}
+{% block title %}{{ event.title }}{% endblock %}
+{% block body %}
+<script>window.BOOTSTRAP = {{ bootstrap | safe }};</script>
+<main class="page" x-data="eventPage()" x-cloak>
+  {# ── Карточка события ─────────────────────────────────────────── #}
+  <section class="card">
+    <div class="row-between">
+      <h1 class="h1" x-text="ev.title"></h1>
+      <span class="badge" x-show="!ev.is_active" x-cloak>Запись закрыта</span>
+    </div>
+    <p class="muted" x-show="ev.event_date" x-text="'📅 ' + ev.event_date"></p>
+    <p class="muted" x-show="ev.location" x-text="'📍 ' + ev.location"></p>
+    <p class="muted" x-show="ev.description" x-text="ev.description"></p>
+  </section>
+
+  {# ── Шаг: запись закрыта ─────────────────────────────────────── #}
+  <section class="card center" x-show="step === 'closed'">
+    <div class="emoji">🔒</div>
+    <p class="muted">Приём заявок на это событие закрыт.<br>Если нужно изменить запись — напишите тренеру.</p>
+  </section>
+
+  {# ── Шаг: телефон ────────────────────────────────────────────── #}
+  <section class="card" x-show="step === 'phone'" x-cloak>
+    <h2 class="h2">Ваш номер телефона</h2>
+    <p class="muted">
+      Тренер увидит его для связи. Больше ничего не нужно:
+      в следующий раз вход будет автоматическим.
+    </p>
+    <input
+      type="tel" inputmode="tel" autocomplete="tel"
+      class="input phone-input" placeholder="+7 (___) ___-__-__"
+      x-model="phoneDisplay" @input="formatPhone()" @keydown.enter="submitPhone()"
+    >
+    <p class="field-error" x-show="phoneError" x-text="phoneError" x-cloak></p>
+    <button class="btn btn-primary" @click="submitPhone()" :disabled="submitting">
+      <span x-show="!submitting">Продолжить</span>
+      <span x-show="submitting" x-cloak>Подождите…</span>
+    </button>
+  </section>
+
+  {# ── Шаг: участники ──────────────────────────────────────────── #}
+  <template x-if="step === 'members'">
+    <section class="stack">
+      <div class="card">
+        <div class="row-between">
+          <h2 class="h2">Кого записываем</h2>
+          <span class="muted small" x-text="phone"></span>
+        </div>
+        <p class="muted small">
+          Отметьте участников и заполните поля. Свою заявку можно
+          изменить по этой же ссылке в любой момент.
+        </p>
+      </div>
+
+      {# существующие профили семьи #}
+      <template x-for="member in members" :key="member.id">
+        <div class="card member-card" :class="{ 'member-selected': selected[member.id] }">
+          <label class="member-head">
+            <input type="checkbox" class="checkbox" x-model="selected[member.id]">
+            <span class="member-name" x-text="member.full_name"></span>
+            <span class="badge badge-ok" x-show="member.registered" x-cloak>записан</span>
+          </label>
+
+          <div class="fields" x-show="selected[member.id]">
+            <template x-if="ev.req_age">
+              <div class="field">
+                <label class="label">Возраст, лет *</label>
+                <input type="text" inputmode="numeric" class="input"
+                       placeholder="например, 10"
+                       x-model="forms[member.id].age"
+                       @input="suggestAge(member.id)">
+                <p class="field-error" x-show="err(member.id, 'age')" x-text="err(member.id, 'age')"></p>
+              </div>
+            </template>
+            <template x-if="ev.req_weight">
+              <div class="field">
+                <label class="label">Вес, кг *</label>
+                <input type="text" inputmode="decimal" class="input"
+                       placeholder="например, 29,5"
+                       x-model="forms[member.id].weight">
+                <p class="field-error" x-show="err(member.id, 'weight')" x-text="err(member.id, 'weight')"></p>
+              </div>
+            </template>
+            <template x-if="ev.req_height_size">
+              <div class="field">
+                <label class="label">Рост / размер формы *</label>
+                <input type="text" inputmode="text" class="input"
+                       placeholder="например, 140 или 152"
+                       x-model="forms[member.id].height_size">
+                <p class="field-error" x-show="err(member.id, 'height_size')" x-text="err(member.id, 'height_size')"></p>
+              </div>
+            </template>
+            <template x-if="ev.req_birth_date">
+              <div class="field">
+                <label class="label">Дата рождения *</label>
+                <input type="text" inputmode="numeric" class="input"
+                       placeholder="ДД.ММ.ГГГГ" maxlength="10"
+                       x-model="forms[member.id].birth_date"
+                       @input="formatDate(member.id)">
+                <p class="field-error" x-show="err(member.id, 'birth_date')" x-text="err(member.id, 'birth_date')"></p>
+              </div>
+            </template>
+            <template x-if="ev.req_belt">
+              <div class="field">
+                <label class="label">Пояс (кю) *</label>
+                <input type="text" class="input"
+                       placeholder="например, 8 кю"
+                       x-model="forms[member.id].belt_kyu">
+                <p class="field-error" x-show="err(member.id, 'belt_kyu')" x-text="err(member.id, 'belt_kyu')"></p>
+              </div>
+            </template>
+            <template x-if="ev.req_comment">
+              <div class="field">
+                <label class="label">Примечание</label>
+                <input type="text" class="input"
+                       placeholder="если нужно, например категория"
+                       x-model="forms[member.id].comment">
+              </div>
+            </template>
+          </div>
+        </div>
+      </template>
+
+      {# новые участники #}
+      <template x-for="novel in newMembers" :key="novel.localId">
+        <div class="card member-card member-selected">
+          <div class="member-head">
+            <span class="member-name">Новый участник</span>
+            <button type="button" class="btn-link danger" @click="removeNew(novel.localId)">убрать</button>
+          </div>
+          <div class="fields">
+            <div class="field">
+              <label class="label">ФИО *</label>
+              <input type="text" class="input" placeholder="Фамилия Имя"
+                     x-model="novel.full_name">
+              <p class="field-error" x-show="err(novel.localId, 'full_name', true)" x-text="err(novel.localId, 'full_name', true)"></p>
+            </div>
+            <template x-if="ev.req_birth_date">
+              <div class="field">
+                <label class="label">Дата рождения *</label>
+                <input type="text" inputmode="numeric" class="input"
+                       placeholder="ДД.ММ.ГГГГ" maxlength="10"
+                       x-model="novel.birth_date">
+                <p class="field-error" x-show="err(novel.localId, 'birth_date', true)" x-text="err(novel.localId, 'birth_date', true)"></p>
+              </div>
+            </template>
+            <template x-if="ev.req_age">
+              <div class="field">
+                <label class="label">Возраст, лет *</label>
+                <input type="text" inputmode="numeric" class="input"
+                       placeholder="например, 10" x-model="novel.age">
+                <p class="field-error" x-show="err(novel.localId, 'age', true)" x-text="err(novel.localId, 'age', true)"></p>
+              </div>
+            </template>
+            <template x-if="ev.req_weight">
+              <div class="field">
+                <label class="label">Вес, кг *</label>
+                <input type="text" inputmode="decimal" class="input"
+                       placeholder="например, 29,5" x-model="novel.weight">
+                <p class="field-error" x-show="err(novel.localId, 'weight', true)" x-text="err(novel.localId, 'weight', true)"></p>
+              </div>
+            </template>
+            <template x-if="ev.req_height_size">
+              <div class="field">
+                <label class="label">Рост / размер формы *</label>
+                <input type="text" class="input" placeholder="например, 140"
+                       x-model="novel.height_size">
+                <p class="field-error" x-show="err(novel.localId, 'height_size', true)" x-text="err(novel.localId, 'height_size', true)"></p>
+              </div>
+            </template>
+            <template x-if="ev.req_belt">
+              <div class="field">
+                <label class="label">Пояс (кю) *</label>
+                <input type="text" class="input" placeholder="например, 8 кю"
+                       x-model="novel.belt_kyu">
+                <p class="field-error" x-show="err(novel.localId, 'belt_kyu', true)" x-text="err(novel.localId, 'belt_kyu', true)"></p>
+              </div>
+            </template>
+            <template x-if="ev.req_comment">
+              <div class="field">
+                <label class="label">Примечание</label>
+                <input type="text" class="input" placeholder="если нужно"
+                       x-model="novel.comment">
+              </div>
+            </template>
+          </div>
+        </div>
+      </template>
+
+      <button type="button" class="btn btn-secondary" @click="addNew()">＋ Добавить участника (ребёнка или себя)</button>
+
+      <button type="button" class="btn btn-primary btn-submit" @click="submit()" :disabled="submitting">
+        <span x-show="!submitting">Отправить заявку</span>
+        <span x-show="submitting" x-cloak>Отправляем…</span>
+      </button>
+      <p class="muted small center-text">
+        Не ваш номер? <button type="button" class="btn-link" @click="logout()">Выйти</button>
+      </p>
+    </section>
+  </template>
+
+  {# ── Шаг: успех ──────────────────────────────────────────────── #}
+  <section class="card center" x-show="step === 'success'" x-cloak>
+    <div class="emoji">✅</div>
+    <h2 class="h2" x-text="successMessage"></h2>
+    <ul class="result-list">
+      <template x-for="result in results" :key="result.member_id">
+        <li>
+          <span x-text="result.full_name"></span>
+          <span class="muted" x-text="result.status === 'created' ? '— новая заявка' : '— заявка обновлена'"></span>
+        </li>
+      </template>
+    </ul>
+    <p class="muted small">Изменить данные можно по этой же ссылке.</p>
+    <button type="button" class="btn btn-secondary" @click="backToMembers()">Изменить заявку</button>
+  </section>
+
+  {# ── Ошибка ──────────────────────────────────────────────────── #}
+  <section class="card center" x-show="step === 'error'" x-cloak>
+    <div class="emoji">⚠️</div>
+    <p class="muted" x-text="errorMessage"></p>
+    <button type="button" class="btn btn-secondary" @click="location.reload()">Обновить страницу</button>
+  </section>
+</main>
+{% endblock %}

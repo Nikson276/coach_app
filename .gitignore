@@ -221,3 +221,15 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ── coach_app ───────────────────────────────────────────────
+# база и её WAL-файлы
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+# ключи Google и токены
+credentials/
+data/
+# Node (сборка CSS)
+node_modules/
