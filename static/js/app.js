@@ -69,6 +69,7 @@ function eventPage() {
     step: "loading",
     phoneDisplay: "",
     phoneError: "",
+    phone: "",
     me: null,
     members: [],
     newMembers: [],
@@ -124,6 +125,7 @@ function eventPage() {
 
     useMe(me) {
       this.me = me;
+      this.phone = me.phone || "";
       this.members = me.members || [];
       this.selected = {};
       this.forms = {};
@@ -245,7 +247,11 @@ function eventPage() {
 
     async submit() {
       if (this.submitting) return;
-      if (this.selectedCount() === 0) {
+      // записанные участники, с которых сняли галочку, будут удалены из заявки
+      const removeIds = this.members
+        .filter((m) => m.registered && !this.selected[m.id])
+        .map((m) => m.id);
+      if (this.selectedCount() === 0 && removeIds.length === 0) {
         this.errorMessage = "Отметьте хотя бы одного участника или добавьте нового.";
         this.step = "error";
         return;
@@ -274,10 +280,13 @@ function eventPage() {
         });
       }
 
+      const payload = { members: membersPayload };
+      if (removeIds.length) payload.remove_member_ids = removeIds;
+
       try {
         const response = await postJSON(
           `/api/events/${encodeURIComponent(this.ev.slug)}/registrations`,
-          { members: membersPayload }
+          payload
         );
         if (response.status === 409) {
           this.step = "closed";
@@ -333,6 +342,7 @@ function eventPage() {
     async logout() {
       try { await postJSON("/api/auth/logout", {}); } catch (e) { /* игнорируем */ }
       this.me = null;
+      this.phone = "";
       this.members = [];
       this.newMembers = [];
       this.step = this.ev && this.ev.is_active ? "phone" : "closed";

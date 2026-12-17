@@ -43,13 +43,11 @@
   <template x-if="step === 'members'">
     <section class="stack">
       <div class="card">
-        <div class="row-between">
-          <h2 class="h2">Кого записываем</h2>
-          <span class="muted small" x-text="phone"></span>
-        </div>
+        <h2 class="h2">Кого записываем</h2>
         <p class="muted small">
           Отметьте участников и заполните поля. Свою заявку можно
-          изменить по этой же ссылке в любой момент.
+          изменить по этой же ссылке в любой момент: сняли галочку у
+          записанного — он будет удалён из заявки после отправки.
         </p>
       </div>
 
@@ -61,6 +59,9 @@
             <span class="member-name" x-text="member.full_name"></span>
             <span class="badge badge-ok" x-show="member.registered" x-cloak>записан</span>
           </label>
+          <p class="field-error" x-show="member.registered && !selected[member.id]" x-cloak>
+            Будет удалён из заявки после отправки формы
+          </p>
 
           <div class="fields" x-show="selected[member.id]">
             <template x-if="ev.req_age">
@@ -131,7 +132,7 @@
           </div>
           <div class="fields">
             <div class="field">
-              <label class="label">ФИО *</label>
+              <label class="label">ФИ *</label>
               <input type="text" class="input" placeholder="Фамилия Имя"
                      x-model="novel.full_name">
               <p class="field-error" x-show="err(novel.localId, 'full_name', true)" x-text="err(novel.localId, 'full_name', true)"></p>
@@ -194,6 +195,9 @@
         <span x-show="!submitting">Отправить заявку</span>
         <span x-show="submitting" x-cloak>Отправляем…</span>
       </button>
+      <p class="muted small center-text" x-show="phone" x-cloak>
+        Вы вошли под номером <strong x-text="phone"></strong>
+      </p>
       <p class="muted small center-text">
         Не ваш номер? <button type="button" class="btn-link" @click="logout()">Выйти</button>
       </p>
@@ -208,7 +212,7 @@
       <template x-for="result in results" :key="result.member_id">
         <li>
           <span x-text="result.full_name"></span>
-          <span class="muted" x-text="result.status === 'created' ? '— новая заявка' : '— заявка обновлена'"></span>
+          <span class="muted" x-text="result.status === 'created' ? '— новая заявка' : (result.status === 'removed' ? '— удалён из заявки' : '— заявка обновлена')"></span>
         </li>
       </template>
     </ul>

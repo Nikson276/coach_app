@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Optional
 
+from sqlalchemy import delete as sa_delete
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -46,6 +47,10 @@ class SubmitOutcome:
     def message(self) -> str:
         if not self.results:
             return ""
+        if all(r["status"] == "removed" for r in self.results):
+            if len(self.results) == 1:
+                return "Участник удалён из заявки"
+            return "Участники удалены из заявки"
         if any(r["status"] == "updated" for r in self.results):
             return "Заявка обновлена"
         return "Вы записаны!"
@@ -164,12 +169,37 @@ async def _upsert_registration(
     return "created"
 
 
+async def _remove_registrations(
+    session: AsyncSession, event: Event, account_id: int, member_ids: list[int]
+) -> list[dict]:
+    """Снимает участников семьи с события (удаляет их заявки).
+
+    Чужой (несуществующий) member_id — MemberNotFound: 404 вместо 403,
+    чтобы не раскрывать существование чужих профилей. Участник семьи без
+    заявки на это событие считается успешно обработанным (идемпотентность):
+    после подачи он точно не в заявке.
+    """
+    results: list[dict] = []
+    for member_id in member_ids:
+        member = await session.get(Member, member_id)
+        if member is None or member.account_id != account_id:
+            raise MemberNotFound()
+        await session.execute(
+            sa_delete(Registration).where(
+                Registration.event_id == event.id, Registration.member_id == member.id
+            )
+        )
+        results.append({"member_id": member_id, "full_name": member.full_name, "status": "removed"})
+    return results
+
+
 async def _process(
     session: AsyncSession,
     event: Event,
     account_id: int,
     items: list[MemberIn],
     source: str,
+    remove_ids: list[int],
 ) -> SubmitOutcome:
     outcome = SubmitOutcome()
     await session.execute(text("BEGIN IMMEDIATE"))
@@ -197,6 +227,9 @@ async def _process(
         outcome.results.append(
             {"member_id": member.id, "full_name": member.full_name, "status": status}
         )
+    # удаление после upsert: если клиент по ошибке прислал участника и в записях,
+    # и в remove_member_ids, выигрывает намерение «убрать»
+    outcome.results.extend(await _remove_registrations(session, event, account_id, remove_ids))
     return outcome
 
 
@@ -206,8 +239,14 @@ async def submit_registrations(
     account_id: int,
     items: list[MemberIn],
     source: str,
+    remove_member_ids: Optional[list[int]] = None,
 ) -> SubmitOutcome:
-    """Главная точка записи. Вся работа с БД — в одной транзакции под write-блокировкой."""
+    """Главная точка записи. Вся работа с БД — в одной транзакции под write-блокировкой.
+
+    remove_member_ids — участники семьи, которых нужно снять с события
+    (заявки удаляются); используется, пока приём заявок открыт.
+    """
+    remove_ids = remove_member_ids or []
     # свежие данные события: is_active мог измениться с момента отрисовки страницы
     fresh = await session.get(Event, event.id)
     if fresh is None or not fresh.is_active:
@@ -219,12 +258,12 @@ async def submit_registrations(
         return SubmitOutcome(errors=errors)
 
     try:
-        return await _process(session, event, account_id, items, source)
+        return await _process(session, event, account_id, items, source, remove_ids)
     except IntegrityError:
         # теоретически недостижимо под IMMEDIATE; на всякий случай повторяем подачу целиком
         logger.warning("IntegrityError при записи, повторяю транзакцию целиком")
         await session.rollback()
-        return await _process(session, event, account_id, items, source)
+        return await _process(session, event, account_id, items, source, remove_ids)
 
 
 async def get_event_with_registrations(session: AsyncSession, event_id: int) -> Optional[Event]:

@@ -153,6 +153,14 @@ def test_event_page_public(client):
     assert "req_age" in response.text
 
 
+def test_event_page_bootstrap_has_phone(client):
+    """Залогиненной семье страница отдаёт её номер: плашка «Вы вошли под номером…»."""
+    create_event(client)
+    login_family(client)
+    page = client.get("/e/gorodskoy-turnir").text
+    assert "+7 (999) 123-45-67" in page
+
+
 def test_event_page_unknown_slug(client):
     response = client.get("/e/missing")
     assert response.status_code == 404
@@ -186,6 +194,11 @@ def test_delete_registration(client):
     )
     page = client.get("/admin/event/1").text
     assert "На Удаление" in page
+    # кнопка «удалить» и форма подтверждения рендерятся для каждой записи:
+    # видимость переключает Alpine (x-show), а не серверное условие
+    assert "deleting = 1" in page
+    assert "deleting !== 1" in page
+    assert 'action="/admin/events/1/registrations/1/delete"' in page
     client.post("/admin/events/1/registrations/1/delete")
     page = client.get("/admin/event/1").text
     assert "На Удаление" not in page

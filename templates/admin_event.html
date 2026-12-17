@@ -76,17 +76,15 @@
           {% if event.req_comment and row.comment %} · {{ row.comment }}{% endif %}
         </div>
         <div class="muted small">Телефон: <a class="phone-link" href="tel:{{ row.phone }}">{{ row.phone_pretty }}</a></div>
-        {% if deleting == row.id %}
-        <div class="confirm-row">
+        <div class="confirm-row" x-show="deleting === {{ row.id }}" x-cloak>
           <span class="muted small">Удалить запись?</span>
           <form method="post" action="/admin/events/{{ event.id }}/registrations/{{ row.id }}/delete">
             <button class="btn btn-danger btn-inline" type="submit">Да, удалить</button>
           </form>
           <button class="btn-link" type="button" @click="deleting = null">отмена</button>
         </div>
-        {% else %}
-        <button class="btn-link danger" type="button" @click="deleting = {{ row.id }}">удалить</button>
-        {% endif %}
+        <button class="btn-link danger" type="button" x-show="deleting !== {{ row.id }}"
+                @click="deleting = {{ row.id }}">удалить</button>
       </li>
       {% endfor %}
     </ul>
@@ -119,13 +117,14 @@
             <td><a href="tel:{{ row.phone }}">{{ row.phone_pretty }}</a></td>
             <td>{{ "TG" if row.source == "telegram" else "сайт" }}</td>
             <td>
-              {% if deleting == row.id %}
-              <form method="post" action="/admin/events/{{ event.id }}/registrations/{{ row.id }}/delete">
-                <button class="btn btn-danger btn-inline" type="submit">Удалить?</button>
-              </form>
-              {% else %}
-              <button class="btn-link danger" type="button" @click="deleting = {{ row.id }}">удалить</button>
-              {% endif %}
+              <div class="confirm-row" x-show="deleting === {{ row.id }}" x-cloak>
+                <form method="post" action="/admin/events/{{ event.id }}/registrations/{{ row.id }}/delete">
+                  <button class="btn btn-danger btn-inline" type="submit">Удалить?</button>
+                </form>
+                <button class="btn-link" type="button" @click="deleting = null">отмена</button>
+              </div>
+              <button class="btn-link danger" type="button" x-show="deleting !== {{ row.id }}"
+                      @click="deleting = {{ row.id }}">удалить</button>
             </td>
           </tr>
           {% endfor %}

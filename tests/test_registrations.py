@@ -11,8 +11,8 @@ import openpyxl
 from tests.helpers import login_family
 
 
-def submit(client, slug: str, members: list[dict]):
-    return client.post(f"/api/events/{slug}/registrations", json={"members": members})
+def submit(client, slug: str, members: list[dict], **extra):
+    return client.post(f"/api/events/{slug}/registrations", json={"members": members, **extra})
 
 
 def _create_event_with_slug(client, title: str, slug: str, **flags) -> str:
@@ -167,6 +167,146 @@ def test_source_web_by_default(client):
     header = [cell.value for cell in sheet[1]]
     source_col = header.index("Источник")
     assert sheet.cell(row=2, column=source_col + 1).value == "Сайт"
+
+
+def test_absent_member_without_remove_ids_stays_registered(client):
+    """Обратная совместимость: участника нет в подаче, remove нет — заявка остаётся."""
+    slug = _create_event_with_slug(client, "Турнир", "stay-reg")
+    login_family(client)
+    response = submit(client, slug, [{"full_name": "Андрей"}, {"full_name": "Илья"}])
+    assert response.status_code == 200
+    ids = {r["full_name"]: r["member_id"] for r in response.json()["results"]}
+
+    # повторная подача только с Андреем: Илья остаётся записанным
+    response = submit(client, slug, [{"member_id": ids["Андрей"], "full_name": "Андрей"}])
+    assert response.status_code == 200
+    registered = {
+        m["full_name"]: m["registered"]
+        for m in client.get(f"/api/me?event={slug}").json()["members"]
+    }
+    assert registered == {"Андрей": True, "Илья": True}
+
+
+def test_remove_member_from_registration(client):
+    """Сняли галочку у записанного участника -> remove_member_ids -> заявка удалена."""
+    slug = _create_event_with_slug(client, "Сборы", "remove-one", age=True)
+    login_family(client)
+    response = submit(
+        client,
+        slug,
+        [{"full_name": "Андрей", "age": "10"}, {"full_name": "Илья", "age": "8"}],
+    )
+    assert response.status_code == 200, response.text
+    ids = {r["full_name"]: r["member_id"] for r in response.json()["results"]}
+
+    response = submit(
+        client,
+        slug,
+        [{"member_id": ids["Андрей"], "full_name": "Андрей", "age": "10"}],
+        remove_member_ids=[ids["Илья"]],
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    # подача смешанная (обновление Андрея + удаление Ильи): заголовок общий,
+    # удаление видно в построчном списке на экране успеха
+    assert data["message"] == "Заявка обновлена"
+    assert data["results"] == [
+        {"member_id": ids["Андрей"], "full_name": "Андрей", "status": "updated"},
+        {"member_id": ids["Илья"], "full_name": "Илья", "status": "removed"},
+    ]
+
+    registered = {
+        m["full_name"]: m["registered"]
+        for m in client.get(f"/api/me?event={slug}").json()["members"]
+    }
+    assert registered == {"Андрей": True, "Илья": False}
+
+
+def test_remove_all_members(client):
+    """Пустая подача с одними удалениями допустима: «снять всех»."""
+    slug = _create_event_with_slug(client, "Форма", "remove-all")
+    login_family(client)
+    response = submit(client, slug, [{"full_name": "Андрей"}])
+    member_id = response.json()["results"][0]["member_id"]
+
+    response = submit(client, slug, [], remove_member_ids=[member_id])
+    assert response.status_code == 200, response.text
+    assert response.json()["message"] == "Участник удалён из заявки"
+    me = client.get(f"/api/me?event={slug}").json()
+    assert me["members"][0]["registered"] is False
+
+    # повторное удаление того же участника — идемпотентно
+    response = submit(client, slug, [], remove_member_ids=[member_id])
+    assert response.status_code == 200, response.text
+    assert response.json()["results"][0]["status"] == "removed"
+
+
+def test_remove_and_update_together(client):
+    slug = _create_event_with_slug(client, "Турнир C", "mixed-rem", age=True)
+    login_family(client)
+    response = submit(
+        client,
+        slug,
+        [{"full_name": "Андрей", "age": "10"}, {"full_name": "Илья", "age": "8"}],
+    )
+    assert response.status_code == 200, response.text
+    ids = {r["full_name"]: r["member_id"] for r in response.json()["results"]}
+
+    response = submit(
+        client,
+        slug,
+        [{"member_id": ids["Андрей"], "full_name": "Андрей", "age": "11"}],
+        remove_member_ids=[ids["Илья"]],
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["message"] == "Заявка обновлена"
+    statuses = {r["member_id"]: r["status"] for r in data["results"]}
+    assert statuses == {ids["Андрей"]: "updated", ids["Илья"]: "removed"}
+
+    by_name = {m["full_name"]: m for m in client.get(f"/api/me?event={slug}").json()["members"]}
+    assert by_name["Андрей"]["registration"]["age"] == "11"
+    assert by_name["Илья"]["registered"] is False
+
+
+def test_remove_foreign_member_returns_404(client):
+    slug = _create_event_with_slug(client, "Событие B", "event-b")
+    login_family(client, phone="89990000001")
+    submit(client, slug, [{"full_name": "Чужой Ребёнок"}])
+    foreign_id = client.get(f"/api/me?event={slug}").json()["members"][0]["id"]
+
+    # другая семья пытается удалить чужого участника
+    client.post("/api/auth/logout", json={})
+    login_family(client, phone="89990000002")
+    response = submit(client, slug, [{"full_name": "Свой Ребёнок"}], remove_member_ids=[foreign_id])
+    assert response.status_code == 404
+
+
+def test_remove_on_closed_event_returns_409(client):
+    """Закрытый приём: удалить себя нельзя, заявка остаётся на месте."""
+    _admin_login(client)
+    slug = _create_event_with_slug(client, "Закрытое B", "closed-rem")
+    login_family(client)
+    response = submit(client, slug, [{"full_name": "Андрей"}])
+    member_id = response.json()["results"][0]["member_id"]
+    assert client.post("/admin/events/1/toggle", follow_redirects=False).status_code == 303
+
+    response = submit(client, slug, [], remove_member_ids=[member_id])
+    assert response.status_code == 409
+    me = client.get(f"/api/me?event={slug}").json()
+    assert me["members"][0]["registered"] is True
+
+
+def test_remove_member_ids_validated(client):
+    slug = _create_event_with_slug(client, "Событие C", "event-c")
+    login_family(client)
+    response = submit(client, slug, [{"full_name": "Иван"}], remove_member_ids=["1"])
+    assert response.status_code == 422
+    assert response.json()["detail"] == "invalid_remove_member_ids"
+
+    response = submit(client, slug, [{"full_name": "Иван"}], remove_member_ids="1")
+    assert response.status_code == 422
+    assert response.json()["detail"] == "invalid_remove_member_ids"
 
 
 async def test_concurrent_submit_single_registration(tmp_path):

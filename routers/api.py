@@ -158,15 +158,32 @@ async def submit_registrations(
     request: Request,
     session: AsyncSession = Depends(get_session),
 ):
-    """Запись выбранных участников. Дубль (event, member) не создаётся — обновляется."""
+    """Запись выбранных участников и снятие снятых галочкой.
+
+    Дубль (event, member) не создаётся — обновляется. remove_member_ids —
+    участники семьи, которых нужно удалить из заявки (пока приём открыт).
+    """
     settings: Settings = request.app.state.settings
     account_id = read_family_account_id(request, settings)
     if account_id is None:
         raise HTTPException(status_code=401, detail="not_authenticated")
 
     raw_members = payload.get("members")
-    if not isinstance(raw_members, list) or not raw_members:
+    if not isinstance(raw_members, list):
         raise HTTPException(status_code=422, detail="members_required")
+
+    raw_remove = payload.get("remove_member_ids", [])
+    if not isinstance(raw_remove, list):
+        raise HTTPException(status_code=422, detail="invalid_remove_member_ids")
+    remove_ids: list[int] = []
+    for value in raw_remove:
+        if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+            raise HTTPException(status_code=422, detail="invalid_remove_member_ids")
+        remove_ids.append(value)
+
+    if not raw_members and not remove_ids:
+        raise HTTPException(status_code=422, detail="members_required")
+
     items: list[MemberIn] = []
     try:
         items = [MemberIn(**member) for member in raw_members]
@@ -185,7 +202,7 @@ async def submit_registrations(
     source = _source_from_request(request)
     try:
         outcome = await registrations_service.submit_registrations(
-            session, event, account_id, items, source
+            session, event, account_id, items, source, remove_member_ids=remove_ids
         )
     except RegistrationClosed:
         raise HTTPException(status_code=409, detail="registration_closed")
