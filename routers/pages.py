@@ -1,6 +1,5 @@
 """Публичные страницы: лендинг и карточка события (работает и в TG Mini App, и в браузере)."""
 
-
 import json
 from typing import Optional
 
@@ -109,11 +108,14 @@ async def index(request: Request):
     )
     if start_param:
         return RedirectResponse(f"/e/{start_param}", status_code=302)
-    return templates.TemplateResponse(
+    response = templates.TemplateResponse(
         request,
         "index.html",
         {"bootstrap": bootstrap_json({"event": None, "me": None})},
     )
+    # лендинг — точка маршрутизации Mini App: webview не должен тащить старую версию
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @router.get("/e/{slug}")
@@ -128,7 +130,9 @@ async def event_page(request: Request, slug: str):
             me = await family_me(request, session, event)
 
     if event is None:
-        return templates.TemplateResponse(request, "error.html", {"message": "Событие не найдено"}, status_code=404)
+        return templates.TemplateResponse(
+            request, "error.html", {"message": "Событие не найдено"}, status_code=404
+        )
 
     start_param = request.query_params.get("tgWebAppStartParam")
     bootstrap = {

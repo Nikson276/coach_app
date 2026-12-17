@@ -17,6 +17,47 @@ function detectTelegram() {
     : null;
 }
 
+/* ── Лендинг `/`: автомаршрут внутри Mini App ───────────────── */
+
+function tgEntryPage() {
+  return {
+    entryStatus: "",
+    async init() {
+      const tg = detectTelegram();
+      // вне Telegram (ВК/Max/браузер) лендинг просто остаётся заглушкой
+      if (!tg) return;
+      // видимый маркер: строка появляется только на свежей странице в Telegram
+      this.entryStatus = "Telegram: проверка входа…";
+      if (!tg.initData) {
+        this.entryStatus = "Telegram: пустой initData — откройте мини-апп из бота";
+        console.warn("[tg-entry] initData пуст");
+        return;
+      }
+      const startParam = (tg.initDataUnsafe && tg.initDataUnsafe.start_param) || "";
+      try {
+        const response = await postJSON("/api/tg-entry", {
+          init_data: tg.initData,
+          start_param: startParam,
+        });
+        if (!response.ok) {
+          this.entryStatus = "Сервер ответил " + response.status + " на /api/tg-entry";
+          console.warn("[tg-entry] сервер ответил", response.status);
+          return;
+        }
+        const data = await response.json();
+        if (data.redirect) {
+          window.location.replace(data.redirect);
+          return;
+        }
+        this.entryStatus = ""; // обычный пользователь: остаёмся на заглушке
+      } catch (e) {
+        this.entryStatus = "Нет связи с сервером — проверьте туннель и домен мини-аппа";
+        console.warn("[tg-entry] сеть недоступна:", e);
+      }
+    },
+  };
+}
+
 /* ── Публичная страница события ─────────────────────────────── */
 
 function eventPage() {
@@ -340,6 +381,23 @@ async function copyText(text) {
   return ok;
 }
 
+/* Rich-копирование: кладём в буфер и plain, и text/html — Telegram при
+   вставке понимает html-флейвор и показывает жирный как в сообщении. */
+async function copyRich(html, plain) {
+  if (navigator.clipboard && window.ClipboardItem && navigator.clipboard.write && window.isSecureContext) {
+    try {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          "text/plain": new Blob([plain], { type: "text/plain" }),
+          "text/html": new Blob([html], { type: "text/html" }),
+        }),
+      ]);
+      return true;
+    } catch (e) { /* нет поддержки rich-буфера — обычный текст */ }
+  }
+  return copyText(plain);
+}
+
 function adminEventPage() {
   const bootstrap = window.BOOTSTRAP || {};
   return {
@@ -348,9 +406,38 @@ function adminEventPage() {
     deleting: null,
 
     async copy(kind) {
-      const ok = await copyText(this.data[kind] || "");
+      let ok;
+      if (kind === "tgPost") {
+        // в html-флейворе \n не разрывает строку (пробелы схлопываются) —
+        // переносами в HTML являются <br>; plain-версия несёт \n как есть
+        const html = (this.data.tgPost || "").replace(/\n/g, "<br>");
+        ok = await copyRich(html, this.data.tgPostPlain || "");
+      } else {
+        ok = await copyText(this.data[kind] || "");
+      }
       this.copied = ok ? kind : "fail:" + kind;
       setTimeout(() => { this.copied = ""; }, 2000);
+    },
+
+    exportXlsx() {
+      // В Telegram webview обычная ссылка <a download> не работает: файл
+      // открывается прямо в окне мини-аппа и «назад» нет. Правильный путь —
+      // WebApp.downloadFile (Bot API 8.0+), запасной — внешний браузер,
+      // там скачивание работает, а мини-апп остаётся открытым.
+      const url = new URL(this.data.xlsxUrl || "", window.location.origin).href;
+      const filename = this.data.xlsxName || "export.xlsx";
+      const tg = detectTelegram();
+      if (tg && typeof tg.downloadFile === "function") {
+        try {
+          tg.downloadFile(url, filename);
+          return;
+        } catch (e) { console.warn("downloadFile не сработал:", e); }
+      }
+      if (tg && typeof tg.openLink === "function") {
+        tg.openLink(url);
+        return;
+      }
+      window.location.href = url; // обычный браузер
     },
   };
 }

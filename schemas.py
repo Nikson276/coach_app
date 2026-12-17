@@ -25,6 +25,13 @@ class AdminTelegramLoginIn(BaseModel):
     init_data: str = ""
 
 
+class TgEntryIn(BaseModel):
+    """Вход из Mini App на лендинг `/`: initData + параметр startapp (если был)."""
+
+    init_data: str = ""
+    start_param: str = Field(default="", max_length=64)
+
+
 class MemberIn(BaseModel):
     """Одна строка формы записи: существующий профиль или новый участник."""
 
@@ -37,7 +44,9 @@ class MemberIn(BaseModel):
     height_size: str = Field(default="", max_length=50)
     comment: str = Field(default="", max_length=500)
 
-    @field_validator("full_name", "birth_date", "belt_kyu", "age", "weight", "height_size", "comment")
+    @field_validator(
+        "full_name", "birth_date", "belt_kyu", "age", "weight", "height_size", "comment"
+    )
     @classmethod
     def _strip(cls, value: str) -> str:
         return " ".join(value.split())

@@ -1,7 +1,7 @@
 """Личный кабинет тренера: события, единый список участников, экспорт и публикация."""
 
-
 import json
+import logging
 from datetime import datetime
 from typing import Optional
 from urllib.parse import urlencode
@@ -29,12 +29,19 @@ from models import Account, Event, Member, Registration, utcnow
 from routers.pages import templates
 from services import exports as exports_service
 from services import google_drive
-from services.events import generate_unique_slug, render_tg_post, render_vk_post, slug_is_valid
-from services.registrations import get_event_with_registrations
+from services.events import (
+    generate_unique_slug,
+    render_tg_post,
+    render_vk_post,
+    slug_is_valid,
+    strip_html,
+)
 
 router = APIRouter(prefix="/admin")
 
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+logger = logging.getLogger(__name__)
 
 
 def is_admin(request: Request) -> bool:
@@ -101,7 +108,10 @@ async def admin_root(request: Request, token: Optional[str] = None, msg: Optiona
     if token is not None:
         if throttle(client_ip(request), "admin-login"):
             return templates.TemplateResponse(
-                request, "admin_login.html", {"error": "Слишком много попыток, подождите минуту"}, status_code=429
+                request,
+                "admin_login.html",
+                {"error": "Слишком много попыток, подождите минуту"},
+                status_code=429,
             )
         if check_admin_token(token, settings):
             response = RedirectResponse("/admin", status_code=303)
@@ -149,7 +159,10 @@ async def admin_login(request: Request, token: str = Form(default="")):
     settings: Settings = request.app.state.settings
     if throttle(client_ip(request), "admin-login"):
         return templates.TemplateResponse(
-            request, "admin_login.html", {"error": "Слишком много попыток, подождите минуту"}, status_code=429
+            request,
+            "admin_login.html",
+            {"error": "Слишком много попыток, подождите минуту"},
+            status_code=429,
         )
     if not check_admin_token(token, settings):
         return templates.TemplateResponse(
@@ -190,27 +203,27 @@ async def create_event(
     req_belt: bool = Form(default=False),
     req_comment: bool = Form(default=False),
 ):
-    settings: Settings = request.app.state.settings
     if not is_admin(request):
         return RedirectResponse("/admin", status_code=303)
 
     title = " ".join(title.split())
     event_date = " ".join(event_date.split())
     if not title or not event_date:
-        return admin_redirect( "/admin", msg="Заполните название и дату")
+        return admin_redirect("/admin", msg="Заполните название и дату")
 
     slug = " ".join(slug.split()).strip().lower()
     sessionmaker = request.app.state.sessionmaker
     async with sessionmaker() as session:
         if slug:
             if not slug_is_valid(slug):
-                return admin_redirect( "/admin", msg="Ссылка (slug): латиница, цифры и дефисы, 3–60 символов"
+                return admin_redirect(
+                    "/admin", msg="Ссылка (slug): латиница, цифры и дефисы, 3–60 символов"
                 )
             from sqlalchemy import select as _select
 
             exists = await session.execute(_select(Event.id).where(Event.slug == slug))
             if exists.scalar_one_or_none() is not None:
-                return admin_redirect( "/admin", msg="Такая ссылка уже занята, выберите другую")
+                return admin_redirect("/admin", msg="Такая ссылка уже занята, выберите другую")
         else:
             slug = await generate_unique_slug(session, title)
         event = Event(
@@ -230,11 +243,13 @@ async def create_event(
         )
         session.add(event)
         await session.commit()
-        return admin_redirect( f"/admin/event/{event.id}", msg="Событие создано")
+        return admin_redirect(f"/admin/event/{event.id}", msg="Событие создано")
 
 
 @router.get("/event/{event_id}")
-async def event_detail(request: Request, event_id: int, msg: Optional[str] = None, link: Optional[str] = None):
+async def event_detail(
+    request: Request, event_id: int, msg: Optional[str] = None, link: Optional[str] = None
+):
     settings: Settings = request.app.state.settings
     if not is_admin(request):
         return RedirectResponse("/admin", status_code=303)
@@ -243,17 +258,30 @@ async def event_detail(request: Request, event_id: int, msg: Optional[str] = Non
     async with sessionmaker() as session:
         event = await _require_event(request, event_id, session)
         if event is None:
-            return templates.TemplateResponse(request, "error.html", {"message": "Событие не найдено"}, status_code=404)
+            return templates.TemplateResponse(
+                request, "error.html", {"message": "Событие не найдено"}, status_code=404
+            )
         rows = await merged_rows_async(session, event)
 
     bot_username = getattr(request.app.state, "bot_username", "") or ""
     xlsx_token = make_export_token(settings, event.id, "xlsx")
+    xlsx_path = f"/admin/event/{event.id}/export.xlsx?token={xlsx_token}"
     chat_list = exports_service.build_chat_list(event, rows)
     vk_post = render_vk_post(event, settings, bot_username)
     tg_post = render_tg_post(event, settings, bot_username)
     # `<` экранируем: JSON встраивается в <script> (см. bootstrap_json в pages.py)
     rows_json = json.dumps(
-        {"chatList": chat_list, "vkPost": vk_post, "tgPost": tg_post},
+        {
+            "chatList": chat_list,
+            "vkPost": vk_post,
+            "tgPost": tg_post,
+            # для «Скопировать пост для Telegram»: rich-text (жирный при вставке)
+            # в паре с plain-версией — запасной путь для клиентов без rich-буфера
+            "tgPostPlain": strip_html(tg_post),
+            # абсолютный URL и имя файла для WebApp.downloadFile в Telegram
+            "xlsxUrl": f"{settings.BASE_URL}{xlsx_path}",
+            "xlsxName": f"{event.slug}.xlsx",
+        },
         ensure_ascii=False,
     ).replace("<", "\\u003c")
     view = {
@@ -262,7 +290,7 @@ async def event_detail(request: Request, event_id: int, msg: Optional[str] = Non
         "msg": msg,
         "link": link,
         "chat_list": chat_list,
-        "xlsx_url": f"/admin/event/{event.id}/export.xlsx?token={xlsx_token}",
+        "xlsx_url": xlsx_path,
         "google_configured": settings.google_configured,
         "bot_configured": request.app.state.bot is not None,
         "rows_json": rows_json,
@@ -281,11 +309,11 @@ async def toggle_event(request: Request, event_id: int):
     async with sessionmaker() as session:
         event = await session.get(Event, event_id)
         if event is None:
-            return admin_redirect( "/admin", msg="Событие не найдено")
+            return admin_redirect("/admin", msg="Событие не найдено")
         event.is_active = not event.is_active
         await session.commit()
         state = "открыта" if event.is_active else "закрыта"
-        return admin_redirect( f"/admin/event/{event.id}", msg=f"Запись {state}")
+        return admin_redirect(f"/admin/event/{event.id}", msg=f"Запись {state}")
 
 
 @router.post("/events/{event_id}/registrations/{registration_id}/delete")
@@ -301,7 +329,7 @@ async def delete_registration(request: Request, event_id: int, registration_id: 
         )
         await session.commit()
         msg = "Запись удалена" if result.rowcount else "Запись не найдена"
-        return admin_redirect( f"/admin/event/{event_id}", msg=msg)
+        return admin_redirect(f"/admin/event/{event_id}", msg=msg)
 
 
 @router.post("/events/{event_id}/send-to-bot")
@@ -319,7 +347,7 @@ async def send_to_bot(request: Request, event_id: int):
     async with sessionmaker() as session:
         event = await session.get(Event, event_id)
     if event is None:
-        return admin_redirect( "/admin", msg="Событие не найдено")
+        return admin_redirect("/admin", msg="Событие не найдено")
     from bot import send_event_to_admin
 
     try:
@@ -332,8 +360,10 @@ async def send_to_bot(request: Request, event_id: int):
                 msg="Бот не может написать вам: откройте его в Telegram и нажмите Start",
                 link=f"https://t.me/{getattr(bot, 'username', '') or ''}",
             )
-        return admin_redirect( f"/admin/event/{event_id}", msg=f"Не удалось отправить: {name}")
-    return admin_redirect( f"/admin/event/{event_id}", msg="Пост отправлен в личку — перешлите его в чат группы")
+        return admin_redirect(f"/admin/event/{event_id}", msg=f"Не удалось отправить: {name}")
+    return admin_redirect(
+        f"/admin/event/{event_id}", msg="Пост отправлен в личку — перешлите его в чат группы"
+    )
 
 
 @router.get("/event/{event_id}/export.xlsx")
@@ -342,7 +372,10 @@ async def export_xlsx(request: Request, event_id: int, token: Optional[str] = No
     (внутри Telegram webview cookie на файл не действуют)."""
     settings: Settings = request.app.state.settings
     cookie_ok = is_admin(request)
-    token_ok = token is not None and read_export_token(settings, token, max_age=300) == (event_id, "xlsx")
+    token_ok = token is not None and read_export_token(settings, token, max_age=300) == (
+        event_id,
+        "xlsx",
+    )
     if not (cookie_ok or token_ok):
         return Response(status_code=403)
 
@@ -359,7 +392,7 @@ async def export_xlsx(request: Request, event_id: int, token: Optional[str] = No
         content=content,
         media_type=XLSX_MIME,
         headers={
-            "Content-Disposition": f"attachment; filename=\"{filename}\"",
+            "Content-Disposition": f'attachment; filename="{filename}"',
             # для WebApp.downloadFile внутри Telegram (см. доку Mini Apps)
             "Access-Control-Allow-Origin": "https://web.telegram.org",
             "Cache-Control": "no-store",
@@ -381,7 +414,7 @@ async def export_google(request: Request, event_id: int):
     async with sessionmaker() as session:
         event = await _require_event(request, event_id, session)
         if event is None:
-            return admin_redirect( "/admin", msg="Событие не найдено")
+            return admin_redirect("/admin", msg="Событие не найдено")
         rows = await merged_rows_async(session, event)
 
     content = exports_service.build_xlsx(event, rows)
@@ -389,9 +422,14 @@ async def export_google(request: Request, event_id: int):
     try:
         url = await google_drive.upload_sheet(settings, filename, content)
     except google_drive.GoogleNotConfigured:
-        return admin_redirect( f"/admin/event/{event_id}", msg="Google не привязан — см. README")
+        return admin_redirect(f"/admin/event/{event_id}", msg="Google не привязан — см. README")
     except google_drive.GoogleUploadError as exc:
-        return admin_redirect( f"/admin/event/{event_id}", msg=f"Google: {exc}")
+        return admin_redirect(f"/admin/event/{event_id}", msg=f"Google: {exc}")
     except Exception as exc:  # сеть, недоступность API и т.п.
-        return admin_redirect( f"/admin/event/{event_id}", msg=f"Не удалось выгрузить: {type(exc).__name__}")
-    return admin_redirect( f"/admin/event/{event_id}", msg="Таблица сохранена на Google Диск", link=url)
+        logger.exception("Не удалось выгрузить в Google (event %s)", event_id)
+        return admin_redirect(
+            f"/admin/event/{event_id}", msg=f"Не удалось выгрузить: {type(exc).__name__}"
+        )
+    return admin_redirect(
+        f"/admin/event/{event_id}", msg="Таблица сохранена на Google Диск", link=url
+    )

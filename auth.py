@@ -25,6 +25,7 @@ _export_serializer: dict[str, URLSafeTimedSerializer] = {}
 
 # --- сериализаторы (кэшируем по секрету, чтобы тесты с разными Settings не конфликтовали) ---
 
+
 def _serializer(cache: dict, secret: str, salt: str) -> URLSafeTimedSerializer:
     key = f"{salt}:{secret}"
     if key not in cache:
@@ -45,6 +46,7 @@ def export_serializer(settings: Settings) -> URLSafeTimedSerializer:
 
 
 # --- нормализация телефона ---
+
 
 def normalize_phone(raw: str) -> Optional[str]:
     """Приводит ввод к виду 79991234567; возвращает None, если номер не распознан.
@@ -72,6 +74,7 @@ def format_phone(phone: str) -> str:
 
 # --- cookie-сессии ---
 
+
 def set_family_cookie(
     response: Response, account_id: int, settings: Settings, source: str = "web"
 ) -> None:
@@ -93,9 +96,7 @@ def read_family_session(request: Request, settings: Settings) -> tuple[Optional[
     if not token:
         return None, "web"
     try:
-        data = family_serializer(settings).loads(
-            token, max_age=settings.SESSION_TTL_DAYS * 86400
-        )
+        data = family_serializer(settings).loads(token, max_age=settings.SESSION_TTL_DAYS * 86400)
     except (BadSignature, SignatureExpired):
         return None, "web"
     aid = data.get("aid")
@@ -149,37 +150,52 @@ def check_admin_token(token: str, settings: Settings) -> bool:
 
 # --- Telegram initData ---
 
-def validate_init_data(init_data: str, bot_token: str, max_age: int = 86400) -> Optional[dict[str, Any]]:
+
+def validate_init_data(
+    init_data: str, bot_token: str, max_age: int = 86400
+) -> Optional[dict[str, Any]]:
     """Проверяет подпись initData из Telegram Mini App.
 
     Возвращает распарсенные поля (включая `user`) или None, если подпись
-    неверна либо данные устарели. Алгоритм из документации Telegram:
+    неверна либо данные устарели. Причина отказа — validate_init_data_detailed.
+    """
+    data, _reason = validate_init_data_detailed(init_data, bot_token, max_age)
+    return data
+
+
+def validate_init_data_detailed(
+    init_data: str, bot_token: str, max_age: int = 86400
+) -> tuple[Optional[dict[str, Any]], str]:
+    """То же, но возвращает и причину отказа (для логов отладки):
+    empty | malformed | no_hash | bad_signature | stale | bad_user | ok.
+
+    Алгоритм из документации Telegram:
     secret = HMAC_SHA256(bot_token, key="WebAppData"),
     hash = hex(HMAC_SHA256(data_check_string, secret)).
     """
     if not init_data:
-        return None
+        return None, "empty"
     try:
         # значения приходят в percent-encoding; data-check-string собирается
         # из ДЕКОДИРОВАННЫХ значений (как URLSearchParams в примере Telegram)
         fields = dict(urllib.parse.parse_qsl(init_data, keep_blank_values=True))
     except Exception:
-        return None
+        return None, "malformed"
     received_hash = fields.pop("hash", None)
     if not received_hash:
-        return None
+        return None, "no_hash"
 
     check_string = "\n".join(f"{k}={fields[k]}" for k in sorted(fields))
     secret = hmac.new(b"WebAppData", bot_token.encode(), hashlib.sha256).digest()
     calculated = hmac.new(secret, check_string.encode(), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(calculated, received_hash):
-        return None
+        return None, "bad_signature"
 
     auth_date = fields.get("auth_date")
     if not auth_date or not auth_date.isdigit():
-        return None
+        return None, "malformed"
     if time.time() - int(auth_date) > max_age:
-        return None
+        return None, "stale"
 
     user_raw = fields.get("user")
     user: dict[str, Any] | None = None
@@ -187,24 +203,25 @@ def validate_init_data(init_data: str, bot_token: str, max_age: int = 86400) -> 
         try:
             user = json.loads(user_raw)
         except json.JSONDecodeError:
-            return None
+            return None, "bad_user"
         if not isinstance(user, dict) or not isinstance(user.get("id"), int):
-            return None
+            return None, "bad_user"
 
     result: dict[str, Any] = dict(fields)
     result["user"] = user
-    return result
+    return result, "ok"
 
 
 # --- подписанные ссылки для скачивания (нужны внутри Telegram webview, где нет cookie) ---
 
+
 def make_export_token(settings: Settings, event_id: int, kind: str) -> str:
-    return export_serializer(settings).dumps(
-        {"eid": event_id, "kind": kind, "t": int(time.time())}
-    )
+    return export_serializer(settings).dumps({"eid": event_id, "kind": kind, "t": int(time.time())})
 
 
-def read_export_token(settings: Settings, token: str, max_age: int = 300) -> Optional[tuple[int, str]]:
+def read_export_token(
+    settings: Settings, token: str, max_age: int = 300
+) -> Optional[tuple[int, str]]:
     try:
         data = export_serializer(settings).loads(token, max_age=max_age)
     except (BadSignature, SignatureExpired):
@@ -243,6 +260,7 @@ def client_ip(request: Request) -> str:
 
 
 # --- зависимости FastAPI ---
+
 
 async def require_admin(request: Request) -> None:
     """Зависимость для админ-эндпоинтов: админ-cookie обязателен."""

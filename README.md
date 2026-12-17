@@ -56,6 +56,18 @@ cp .env.example .env
 .venv/bin/pytest
 ```
 
+Линт и форматирование — [ruff](https://docs.astral.sh/ruff/) (конфиг в [ruff.toml](ruff.toml),
+стиль Black, ширина строки 100):
+
+```bash
+.venv/bin/ruff check .    # линтер: неиспользуемое, ошибки, сортировка импортов
+.venv/bin/ruff format .   # форматтер
+```
+
+В VS Code / Cursor поставьте расширение **Ruff** (`charliermarsh.ruff`) — оно предложено
+в [.vscode/extensions.json](.vscode/extensions.json); форматирование при сохранении уже
+включено в [.vscode/settings.json](.vscode/settings.json).
+
 > Важно: `--reload` перезапускает процесс; пока бот работает в режиме polling,
 > Telegram может на минуту ответить ошибкой 409 (два получателя апдейтов) —
 > это шум разработки, на работу сайта не влияет.
@@ -72,7 +84,9 @@ cp .env.example .env
    *Bot Settings → Configure Mini App* (Main Mini App): укажите
    `https://ваш-домен/` и короткое имя приложения. После этого ссылки вида
    `https://t.me/имя_бота?startapp=slug` открывают форму записи прямо в Telegram
-   — в том числе из групп после пересылки.
+   — в том числе из групп после пересылки. Корень Mini App (`https://ваш-домен/`)
+   внутри Telegram сам маршрутизирует: тренер попадает в админку, остальные
+   видят стартовую страницу, ссылка со `startapp` — сразу форму события.
    Пока Mini App не настроен, оставьте `TG_DIRECT_LINK=false` — ссылки будут
    вести на бота, и он ответит сообщением с кнопкой.
 
@@ -88,6 +102,8 @@ cloudflared tunnel --url http://localhost:8000
 
 1. Откройте админку: `http://localhost:8000/admin?token=ВАШ_ТОКЕН`
    (токен из `ADMIN_SECRET_TOKEN`; после входаcookie сохраняется, ссылку можно закрыть).
+   В Telegram проще: откройте бота и нажмите кнопку меню (или «🛠 Открыть кабинет»
+   под `/start`) — Mini App узнает вас по Telegram ID и сам откроет админку.
 2. Создайте событие: название, дата, адрес, комментарий и отметьте,
    какие данные запрашивать у участников.
 3. Нажмите **«Скопировать текст и ссылку для ВК / Max»** — вставьте в ВК/Max,
@@ -133,34 +149,73 @@ DOMAIN=ваш-домен.ru docker compose --profile prod up -d --build
 апдейты на `BASE_URL/webhook/telegram`; нужен HTTPS-домен (см. профиль `prod`).
 Polling удобнее на VPS без домена — и он используется по умолчанию.
 
-## Деплой на Timeweb Cloud
+## Деплой на Amvera Cloud
 
-Подойдёт минимальный облачный сервер (VPS): 1 vCPU / 1 ГБ RAM / 15 ГБ NVMe,
-Ubuntu 24.04. Приложение занимает ~150 МБ RAM. Ориентир цены на декабрь 2026 —
-от ~1 900 ₽/мес ([актуальные тарифы](https://timeweb.cloud/services/cloud-servers)).
+Приложение живёт на российском PaaS [Amvera Cloud](https://amvera.ru): push в Git —
+платформа сама собирает и перезапускает проект. Для этого приложения это проще VPS:
 
-> **Не используйте Timeweb App Platform (PaaS)** для этого приложения: файловая
-> система контейнера там не сохраняется между деплоями и сетевые диски не
-> подключаются — файл SQLite будет потерян ([документация](https://timeweb.cloud/docs/apps/how-it-works)).
-> Нужен классический VPS.
+- Telegram API доступен без VPN — бот в режиме polling работает сразу;
+- бесплатный домен `*.amvera.io` с HTTPS — Mini App без Caddy и своего домена;
+- папка `/data` переживает пересборку — SQLite хранится прямо в ней, тома не нужны;
+- сборка по [amvera.yml](amvera.yml) из requirements.txt — Docker для Amvera не нужен
+  (Dockerfile и compose остаются для локального запуска и классического VPS).
+
+Приложению нужно ~150 МБ RAM: тариф «Начальный» (0,25 vCPU / 500 МБ, ~290 ₽/мес на
+декабрь 2026, [тарифы](https://docs.amvera.ru/general/price.html)); «Пробный» (100 МБ)
+впритык.
 
 Шаги:
 
-```bash
-ssh root@ВАШ_IP
-apt update && apt install -y docker.io docker-compose-v2 git
-git clone https://github.com/Nikson276/coach_app.git && cd coach_app
-cp .env.example .env && nano .env   # BASE_URL=https://ваш-домен, BOT_MODE=polling
-DOMAIN=ваш-домен.ru docker compose --profile prod up -d --build
-```
+1. Создайте приложение на [cloud.amvera.ru](https://cloud.amvera.ru): тип «Приложение»,
+   тариф «Начальный». На шаге переменных можно импортировать `.env` или пропустить его;
+   конфигурацию в интерфейсе не создавайте — `amvera.yml` уже в репозитории.
+2. Подключите Git Amvera вторым remote (адрес — во вкладке «Репозиторий») и запушьте код:
 
-- Домен: A-запись на IP сервера (панель регистратора домена).
-- HTTPS: Caddy в профиле `prod` сам выпускает и продлевает сертификат Let's Encrypt.
-- Обновление: `git pull && docker compose --profile prod up -d --build`.
-- Бэкап базы: `docker compose exec app sqlite3 /app/data/karate_mvp.db ".backup /app/data/backup-$(date +%F).db"`
-  и скопировать файл с сервера; либо включить бэкапы диска в панели Timeweb.
-- Указывайте `BOT_MODE=polling`, если не хотите зависеть от вебхуков; Telegram
-  разрешает только одного получателя апдейтов — локальный бот при этом выключайте.
+   ```bash
+   git remote add amvera https://git.amvera.ru/<пользователь>/<проект>
+   git push amvera main:master
+   ```
+
+   Сборка и запуск стартуют автоматически; логи — во вкладках «Сборка» и «Логи».
+
+   Пуш отклонён (non-fast-forward)? В репозитории Amvera уже есть коммит
+   (например, конфигурация, созданная в интерфейсе): выполните
+   `git pull amvera master --allow-unrelated-histories`, при конфликте оставьте
+   свою версию, и запушьте снова.
+3. Задайте переменные во вкладке «Переменные» (токены — как «секреты»):
+
+   | Переменная | Значение |
+   |---|---|
+   | `BOT_TOKEN` | токен бота из @BotFather |
+   | `ADMIN_TG_ID` | ваш Telegram ID |
+   | `ADMIN_SECRET_TOKEN` | длинная случайная строка |
+   | `DATABASE_URL` | `sqlite+aiosqlite:////data/karate_mvp.db` — **обязательно**: база должна лежать в `/data`, иначе стирается при каждом деплое |
+   | `BASE_URL` | `https://<проект>.<пользователь>.amvera.io` — после шага 4 |
+
+   `BOT_MODE=polling` — значение по умолчанию, задавать не нужно. После изменения
+   переменных перезапустите приложение: на этапе сборки переменные не применяются.
+4. Включите домен: «Настройки» → «Доменные имена» → «Добавить» → «Бесплатный домен
+   Амвера» — приложение получит `https://<проект>.<пользователь>.amvera.io` с SSL.
+   Свой домен тоже можно привязать ([инструкция](https://docs.amvera.ru/applications/configuration/network.html)).
+5. Обновите Mini App: @BotFather → `/mybots` → *Bot Settings → Configure Mini App* →
+   URL `https://<проект>.<пользователь>.amvera.io/`.
+
+Обновление — обычный пуш: `git push origin main` (GitHub) и `git push amvera main:master`.
+Полный автодеплой из GitHub: во вкладке «Репозиторий» приложения подключите GitHub —
+выберите событие push и ветку `main`, скопируйте адрес вебхука; затем в GitHub
+Settings → Webhooks → Add webhook: адрес, Content-type `application/json`, секрет
+из Amvera (понадобится GitHub-токен с правами Contents + Webhooks). После этого
+достаточно `git push origin main`.
+
+Памятка:
+
+- Локальный `uvicorn` на время проверки прод-бота останавливайте: Telegram разрешает
+  только одного получателя апдейтов (ошибка 409).
+- Бэкап базы: вкладка «Репозиторий» → папка «Data» → скачать `karate_mvp.db`; у Amvera
+  есть и автоматические бэкапы `/data` ([документация](https://docs.amvera.ru/applications/backups.html)).
+- Google Drive (опционально): загрузите JSON-ключ сервис-аккаунта во вкладку
+  «Репозиторий» → «Data» (файл сохраняется между деплоями) и задайте
+  `GOOGLE_CREDENTIALS_FILE=/data/<имя файла>.json` и `GOOGLE_DRIVE_FOLDER_ID`.
 
 ## Google Drive (необязательно)
 

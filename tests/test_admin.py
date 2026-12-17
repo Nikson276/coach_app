@@ -57,6 +57,63 @@ def test_admin_telegram_login(client):
     assert "coach_admin" in response.headers.get("set-cookie", "")
 
 
+def test_tg_entry_redirects_admin(client):
+    """/ в Mini App у тренера: cookie + редирект на /admin."""
+    from tests.helpers import ADMIN_TG_ID, make_init_data
+
+    response = client.post(
+        "/api/tg-entry",
+        json={"init_data": make_init_data(user_id=ADMIN_TG_ID), "start_param": ""},
+    )
+    assert response.status_code == 200
+    assert response.json() == {"redirect": "/admin"}
+    assert "coach_admin" in response.headers.get("set-cookie", "")
+
+    # после перехода — дашборд, а не страница входа
+    page = client.get("/admin")
+    assert "Создать новое событие" in page.text
+
+
+def test_tg_entry_regular_user_stays(client):
+    """Обычный пользователь TG остаётся на стартовой заглушке."""
+    from tests.helpers import make_init_data
+
+    response = client.post(
+        "/api/tg-entry",
+        json={"init_data": make_init_data(user_id=111), "start_param": ""},
+    )
+    assert response.status_code == 200
+    assert response.json() == {"redirect": None}
+    assert "coach_admin" not in response.headers.get("set-cookie", "")
+
+
+def test_tg_entry_start_param_leads_to_event(client):
+    """Ссылка со startapp ведёт на событие, даже если это тренер (cookie не ставим)."""
+    from tests.helpers import ADMIN_TG_ID, make_init_data
+
+    response = client.post(
+        "/api/tg-entry",
+        json={
+            "init_data": make_init_data(user_id=ADMIN_TG_ID),
+            "start_param": "turnir-06-12",
+        },
+    )
+    assert response.status_code == 200
+    assert response.json() == {"redirect": "/e/turnir-06-12"}
+    assert "coach_admin" not in response.headers.get("set-cookie", "")
+
+
+def test_tg_entry_rejects_bad_signature(client):
+    from tests.helpers import make_init_data
+
+    response = client.post(
+        "/api/tg-entry",
+        json={"init_data": make_init_data(user_id=111, tamper=True), "start_param": ""},
+    )
+    assert response.status_code == 401
+    assert "coach_admin" not in response.headers.get("set-cookie", "")
+
+
 def test_create_event_and_slug(client):
     admin_login(client)
     response = client.post(
@@ -77,7 +134,8 @@ def test_slug_conflict_suffix(client):
     admin_login(client)
     client.post("/admin/events", data={"title": "Турнир", "event_date": "1", "slug": "turnir"})
     response = client.post(
-        "/admin/events", data={"title": "Турнир опять", "event_date": "2", "slug": "turnir"},
+        "/admin/events",
+        data={"title": "Турнир опять", "event_date": "2", "slug": "turnir"},
         follow_redirects=False,
     )
     assert response.status_code == 303
@@ -170,21 +228,69 @@ def test_xlsx_requires_admin_or_token(client):
         # подписанная ссылка на другое событие не проходит
         token_page = client.get("/admin/event/1").text
         assert "export.xlsx?token=" in token_page
+        # и absolute-ссылка с именем файла ушла в bootstrap для WebApp.downloadFile
+        assert "xlsxUrl" in token_page
+        assert "xlsxName" in token_page
+
+
+def test_google_export_missing_library(tmp_path, monkeypatch):
+    """Без google-auth/requests -> GoogleUploadError с подсказкой, не голый ImportError."""
+    import builtins
+
+    import pytest
+
+    from services import google_drive
+    from tests.helpers import make_settings
+
+    key = tmp_path / "key.json"
+    key.write_text("{}")
+    settings = make_settings(tmp_path, GOOGLE_CREDENTIALS_FILE=str(key), GOOGLE_DRIVE_FOLDER_ID="f")
+
+    real_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name.startswith("google."):
+            raise ImportError("The requests library is not installed")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+
+    with pytest.raises(google_drive.GoogleUploadError) as excinfo:
+        google_drive._upload_sync(settings, "file.xlsx", b"data")
+    assert "не установлены библиотеки Google" in str(excinfo.value)
 
 
 def test_chat_list_format(client):
-    from services.exports import build_chat_list
     from models import Event
+    from services.exports import build_chat_list
 
     event = Event(
-        slug="x", title="Т", event_date="завтра",
-        req_age=True, req_weight=True, req_comment=True,
+        slug="x",
+        title="Т",
+        event_date="завтра",
+        req_age=True,
+        req_weight=True,
+        req_comment=True,
     )
     rows = [
-        {"full_name": "Калашонок Андрей", "age": "10", "weight": "29,5",
-         "birth_date": "", "height_size": "", "belt_kyu": "", "comment": "кат. А"},
-        {"full_name": "Малыш Гоша", "age": "1", "weight": "9",
-         "birth_date": "", "height_size": "", "belt_kyu": "", "comment": ""},
+        {
+            "full_name": "Калашонок Андрей",
+            "age": "10",
+            "weight": "29,5",
+            "birth_date": "",
+            "height_size": "",
+            "belt_kyu": "",
+            "comment": "кат. А",
+        },
+        {
+            "full_name": "Малыш Гоша",
+            "age": "1",
+            "weight": "9",
+            "birth_date": "",
+            "height_size": "",
+            "belt_kyu": "",
+            "comment": "",
+        },
     ]
     text = build_chat_list(event, rows)
     lines = text.splitlines()
@@ -196,10 +302,15 @@ def test_vk_post_contains_direct_link(client):
     create_event(client)
     page = client.get("/admin/event/1").text
     assert "http://testserver/e/gorodskoy-turnir" in page
+    # rich-копия для Telegram идёт в паре с plain-версией (без тегов)
+    assert "tgPostPlain" in page
 
 
 def test_send_to_bot_disabled(client):
     create_event(client)
     response = client.post("/admin/events/1/send-to-bot", follow_redirects=False)
     assert response.status_code == 303
-    assert "BOT_MODE%3Doff" in response.headers["location"] or "BOT_MODE" in response.headers["location"]
+    assert (
+        "BOT_MODE%3Doff" in response.headers["location"]
+        or "BOT_MODE" in response.headers["location"]
+    )

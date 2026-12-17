@@ -5,7 +5,6 @@
 и гонки при webhook-режиме.
 """
 
-
 import asyncio
 import logging
 from contextlib import asynccontextmanager
@@ -53,7 +52,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 me = await bot.get_me()
                 app.state.bot_username = me.username or settings.TG_BOT_USERNAME
             except Exception as exc:
-                logger.warning("getMe не удался (%s) — ссылки t.me могут быть неточными", type(exc).__name__)
+                logger.warning(
+                    "getMe не удался (%s) — ссылки t.me могут быть неточными", type(exc).__name__
+                )
 
             if settings.BOT_MODE == "webhook":
                 await bot.set_webhook(
@@ -118,9 +119,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return JSONResponse({"ok": False}, status_code=403)
         payload = await request.json()
         from aiogram.types import Update
+
         from bot import build_dispatcher
 
-        dp: "Dispatcher | None" = getattr(app.state, "dp", None)
+        dp = getattr(app.state, "dp", None)
         if dp is None:
             dp = build_dispatcher()
             app.state.dp = dp
@@ -129,11 +131,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"ok": True}
 
     @app.middleware("http")
-    async def admin_no_store(request: Request, call_next):
+    async def cache_headers(request: Request, call_next):
         response = await call_next(request)
         if request.url.path.startswith("/admin"):
             response.headers.setdefault("Cache-Control", "no-store")
             response.headers.setdefault("Referrer-Policy", "no-referrer")
+        elif request.url.path.startswith("/static"):
+            # webview Telegram кэширует статику агрессивно и может не
+            # переспросить сервер: разрешаем хранить, но требует перепроверки
+            response.headers.setdefault("Cache-Control", "no-cache")
         return response
 
     return app

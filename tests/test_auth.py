@@ -11,8 +11,9 @@ from auth import (
     normalize_phone,
     read_export_token,
     validate_init_data,
+    validate_init_data_detailed,
 )
-from tests.helpers import ADMIN_TG_ID, BOT_TOKEN, make_init_data
+from tests.helpers import BOT_TOKEN, make_init_data
 
 
 def test_normalize_phone():
@@ -57,6 +58,31 @@ def test_validate_init_data_garbage():
     assert validate_init_data("", BOT_TOKEN) is None
     assert validate_init_data("not_a_query", BOT_TOKEN) is None
     assert validate_init_data("hash=deadbeef", BOT_TOKEN) is None
+
+
+def test_validate_init_data_detailed_reasons():
+    """Причины отказа нужны для логов tg-entry (что именно не так с initData)."""
+    data, reason = validate_init_data_detailed(make_init_data(user_id=777), BOT_TOKEN)
+    assert reason == "ok"
+    assert data is not None and data["user"]["id"] == 777
+
+    _, reason = validate_init_data_detailed(make_init_data(tamper=True), BOT_TOKEN)
+    assert reason == "bad_signature"
+
+    old = int(time.time()) - 3 * 86400
+    _, reason = validate_init_data_detailed(make_init_data(auth_date=old), BOT_TOKEN)
+    assert reason == "stale"
+
+    _, reason = validate_init_data_detailed("", BOT_TOKEN)
+    assert reason == "empty"
+
+    _, reason = validate_init_data_detailed("not_a_query", BOT_TOKEN)
+    assert reason == "no_hash"  # строка парсится, но полей и hash в ней нет
+
+    _, reason = validate_init_data_detailed(
+        make_init_data(), "987654321:AAAanother_token_00000000000"
+    )
+    assert reason == "bad_signature"
 
 
 def test_admin_token_constant_time_compare():
@@ -112,9 +138,7 @@ def test_telegram_auth_unbound_needs_phone(client):
 
 
 def test_telegram_auth_invalid_signature(client):
-    response = client.post(
-        "/api/auth/telegram", json={"init_data": make_init_data(tamper=True)}
-    )
+    response = client.post("/api/auth/telegram", json={"init_data": make_init_data(tamper=True)})
     assert response.status_code == 401
 
 
@@ -123,9 +147,7 @@ def test_binding_phone_exists_without_telegram(client):
     # сначала семья создана без Telegram (зашли по ссылке из ВК)
     client.post("/api/auth/phone", json={"phone": "89991234567", "init_data": ""})
     # Telegram ещё не авторизует автоматически
-    response = client.post(
-        "/api/auth/telegram", json={"init_data": make_init_data(user_id=777)}
-    )
+    response = client.post("/api/auth/telegram", json={"init_data": make_init_data(user_id=777)})
     assert response.json()["need_phone"] is True
     # родитель вводит номер уже из Mini App -> telegram_id привязывается
     response = client.post(
@@ -134,9 +156,7 @@ def test_binding_phone_exists_without_telegram(client):
     )
     assert response.status_code == 200
     # теперь вход по initData автоматический
-    response = client.post(
-        "/api/auth/telegram", json={"init_data": make_init_data(user_id=777)}
-    )
+    response = client.post("/api/auth/telegram", json={"init_data": make_init_data(user_id=777)})
     assert response.status_code == 200
     data = response.json()
     assert data["authenticated"] is True
@@ -145,7 +165,9 @@ def test_binding_phone_exists_without_telegram(client):
 
 def test_binding_phone_with_other_telegram_not_rebound(client):
     """Случай 3: телефон уже привязан к другому Telegram — не перепривязываем."""
-    client.post("/api/auth/phone", json={"phone": "89991234567", "init_data": make_init_data(user_id=111)})
+    client.post(
+        "/api/auth/phone", json={"phone": "89991234567", "init_data": make_init_data(user_id=111)}
+    )
     # другой Telegram-пользователь вводит тот же номер: входит по сессии, привязка не меняется
     response = client.post(
         "/api/auth/phone",

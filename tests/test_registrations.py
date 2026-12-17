@@ -8,7 +8,7 @@ import io
 import httpx
 import openpyxl
 
-from tests.helpers import create_event, login_family
+from tests.helpers import login_family
 
 
 def submit(client, slug: str, members: list[dict]):
@@ -63,7 +63,9 @@ def test_registration_lifecycle(client):
 
     # повторная отправка: дубль не создаётся, заявка обновляется
     response = submit(
-        client, slug, [{"member_id": member_id, "full_name": "Калашонок Андрей", "age": "11", "weight": "31"}]
+        client,
+        slug,
+        [{"member_id": member_id, "full_name": "Калашонок Андрей", "age": "11", "weight": "31"}],
     )
     assert response.status_code == 200
     data = response.json()
@@ -85,8 +87,10 @@ def test_new_member_added_inline(client):
     response = submit(
         client,
         slug,
-        [{"full_name": "Калашонок Андрей", "belt_kyu": "8 кю"},
-         {"full_name": "Калашонок Илья", "belt_kyu": "10 кю"}],
+        [
+            {"full_name": "Калашонок Андрей", "belt_kyu": "8 кю"},
+            {"full_name": "Калашонок Илья", "belt_kyu": "10 кю"},
+        ],
     )
     assert response.status_code == 200
     assert response.json()["message"] == "Вы записаны!"
@@ -130,9 +134,13 @@ def test_closed_event_returns_409(client):
 
 
 def test_required_fields_validated(client):
-    slug = _create_event_with_slug(client, "Турнир B", "turnir-b", age=True, weight=True, birth=True)
+    slug = _create_event_with_slug(
+        client, "Турнир B", "turnir-b", age=True, weight=True, birth=True
+    )
     login_family(client)
-    response = submit(client, slug, [{"full_name": "Иван", "weight": "30", "birth_date": "32.13.2020"}])
+    response = submit(
+        client, slug, [{"full_name": "Иван", "weight": "30", "birth_date": "32.13.2020"}]
+    )
     assert response.status_code == 422
     errors = response.json()["errors"]
     fields = {(e["field"], e["index"]) for e in errors}
@@ -163,10 +171,11 @@ def test_source_web_by_default(client):
 
 async def test_concurrent_submit_single_registration(tmp_path):
     """Гонка: две одновременные подачи одного участника -> одна заявка."""
+    from sqlalchemy import func, select
+
     from database import create_db_engine
     from main import create_app
     from models import Registration
-    from sqlalchemy import func, select
     from tests.helpers import make_settings
 
     settings = make_settings(tmp_path)

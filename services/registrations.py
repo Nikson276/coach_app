@@ -229,8 +229,6 @@ async def submit_registrations(
 
 async def get_event_with_registrations(session: AsyncSession, event_id: int) -> Optional[Event]:
     result = await session.execute(
-        select(Event)
-        .where(Event.id == event_id)
-        .options(selectinload(Event.registrations))
+        select(Event).where(Event.id == event_id).options(selectinload(Event.registrations))
     )
     return result.scalar_one_or_none()

@@ -50,9 +50,7 @@ def make_init_data(
 
 def admin_login(client: TestClient) -> None:
     """Устанавливает админ-cookie на клиенте."""
-    response = client.post(
-        "/admin/login", data={"token": ADMIN_SECRET}, follow_redirects=False
-    )
+    response = client.post("/admin/login", data={"token": ADMIN_SECRET}, follow_redirects=False)
     assert response.status_code == 303, getattr(response, "text", "")
 
 

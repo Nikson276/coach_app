@@ -141,7 +141,7 @@
   <section class="card">
     <h2 class="h2">Экспорт</h2>
     <div class="stack-s">
-      <a class="btn btn-secondary" href="{{ xlsx_url }}" download>Скачать Excel (.xlsx)</a>
+      <button class="btn btn-secondary" type="button" @click="exportXlsx()">Скачать Excel (.xlsx)</button>
       <form method="post" action="/admin/event/{{ event.id }}/export/google">
         <button class="btn btn-secondary" type="submit"
                 {% if not google_configured %}disabled title="Сначала привяжите Google-аккаунт — см. README"{% endif %}>

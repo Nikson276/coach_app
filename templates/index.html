@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Запись на мероприятия{% endblock %}
 {% block body %}
-<main class="page">
+<main class="page" x-data="tgEntryPage()">
   <div class="card center">
     <div class="emoji">🥋</div>
     <h1 class="h1">Запись на мероприятия секции</h1>
@@ -13,6 +13,7 @@
       Ссылку можно открыть в Telegram или в любом браузере.
       Для повторной записи номер телефона запрашивается один раз.
     </p>
+    <p class="field-error" x-cloak x-show="entryStatus" x-text="entryStatus"></p>
   </div>
 </main>
 {% endblock %}

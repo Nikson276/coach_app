@@ -28,8 +28,14 @@ class GoogleUploadError(Exception):
 
 
 def _upload_sync(settings: Settings, filename: str, content: bytes) -> str:
-    from google.oauth2.service_account import Credentials  # ленивый импорт
-    from google.auth.transport.requests import Request as GoogleRequest
+    try:
+        from google.auth.transport.requests import Request as GoogleRequest
+        from google.oauth2.service_account import Credentials  # ленивый импорт
+    except ImportError as exc:
+        # google-auth[requests] тянет пакет requests; без него transport не импортируется
+        raise GoogleUploadError(
+            f"не установлены библиотеки Google ({exc}); выполните pip install -r requirements.txt"
+        ) from exc
 
     key_path = Path(settings.GOOGLE_CREDENTIALS_FILE or "")
     if not key_path.is_file():
@@ -55,12 +61,8 @@ def _upload_sync(settings: Settings, filename: str, content: bytes) -> str:
     xlsx_mime = b"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     body = (
         b"--sep\r\n"
-        b"Content-Type: application/json; charset=UTF-8\r\n\r\n"
-        + metadata_bytes
-        + b"\r\n--sep\r\n"
-        b"Content-Type: " + xlsx_mime + b"\r\n\r\n"
-        + content
-        + b"\r\n--sep--"
+        b"Content-Type: application/json; charset=UTF-8\r\n\r\n" + metadata_bytes + b"\r\n--sep\r\n"
+        b"Content-Type: " + xlsx_mime + b"\r\n\r\n" + content + b"\r\n--sep--"
     )
     with httpx.Client(timeout=60) as client:
         response = client.post(

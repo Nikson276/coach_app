@@ -79,7 +79,9 @@ class Event(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     slug: Mapped[str] = mapped_column(String(60), unique=True, index=True)
     title: Mapped[str] = mapped_column(String(200))
-    event_date: Mapped[str] = mapped_column(String(100))  # свободный формат: "06.12" или "06–08 декабря"
+    event_date: Mapped[str] = mapped_column(
+        String(100)
+    )  # свободный формат: "06.12" или "06–08 декабря"
     location: Mapped[Optional[str]] = mapped_column(String(300))
     description: Mapped[Optional[str]] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=func.true())
@@ -87,8 +89,12 @@ class Event(Base):
     # какие поля запрашивать у участников при записи
     req_age: Mapped[bool] = mapped_column(Boolean, default=False, server_default=func.false())
     req_weight: Mapped[bool] = mapped_column(Boolean, default=False, server_default=func.false())
-    req_height_size: Mapped[bool] = mapped_column(Boolean, default=False, server_default=func.false())
-    req_birth_date: Mapped[bool] = mapped_column(Boolean, default=False, server_default=func.false())
+    req_height_size: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=func.false()
+    )
+    req_birth_date: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=func.false()
+    )
     req_belt: Mapped[bool] = mapped_column(Boolean, default=False, server_default=func.false())
     req_comment: Mapped[bool] = mapped_column(Boolean, default=False, server_default=func.false())
 
@@ -111,12 +117,8 @@ class Registration(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    event_id: Mapped[int] = mapped_column(
-        ForeignKey("events.id", ondelete="CASCADE"), index=True
-    )
-    member_id: Mapped[int] = mapped_column(
-        ForeignKey("members.id", ondelete="CASCADE"), index=True
-    )
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), index=True)
+    member_id: Mapped[int] = mapped_column(ForeignKey("members.id", ondelete="CASCADE"), index=True)
     # значения на момент записи (снапшот данных события)
     age: Mapped[Optional[str]] = mapped_column(String(20))
     weight: Mapped[Optional[str]] = mapped_column(String(20))

@@ -1,0 +1,11 @@
+# Ruff — линтер и форматтер проекта (замена flake8/black/isort одним инструментом).
+# Запуск: `.venv/bin/ruff check .` и `.venv/bin/ruff format .`
+# В VS Code / Cursor — расширение charliermarsh.ruff, форматирование при сохранении
+# включено в .vscode/settings.json.
+line-length = 100
+target-version = "py311" # README обещает 3.11+, прод на Amvera — 3.12
+
+[lint]
+# E4/E7/E9 — ошибки стиля и синтаксиса, F — pyflakes (неиспользуемое, неопределённое),
+# I — сортировка импортов (isort).
+select = ["E4", "E7", "E9", "F", "I"]

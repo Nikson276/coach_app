@@ -1,6 +1,6 @@
 """JSON API для родительской страницы события и входа тренера из Mini App."""
 
-
+import logging
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -8,7 +8,6 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import (
-    check_admin_token,
     clear_family_cookie,
     client_ip,
     normalize_phone,
@@ -18,10 +17,11 @@ from auth import (
     set_family_cookie,
     throttle,
     validate_init_data,
+    validate_init_data_detailed,
 )
 from config import Settings
 from database import get_session
-from models import Account
+from routers.pages import family_me
 from schemas import (
     AdminTelegramLoginIn,
     AuthNeededOut,
@@ -29,13 +29,16 @@ from schemas import (
     PhoneAuthIn,
     RegistrationSubmitOut,
     TelegramAuthIn,
+    TgEntryIn,
 )
-from routers.pages import event_public_dict, family_me
 from services import accounts as accounts_service
 from services import registrations as registrations_service
+from services.events import slug_is_valid
 from services.registrations import MemberNotFound, RegistrationClosed
 
 router = APIRouter(prefix="/api")
+
+logger = logging.getLogger(__name__)
 
 
 async def _me_response(
@@ -44,9 +47,9 @@ async def _me_response(
     event_slug: Optional[str],
     account_id: Optional[int] = None,
 ):
-    from models import Event
-
     from sqlalchemy import select
+
+    from models import Event
 
     event = None
     if event_slug:
@@ -66,7 +69,10 @@ def _source_from_request(request: Request) -> str:
 
 @router.post("/auth/telegram")
 async def auth_telegram(
-    payload: TelegramAuthIn, request: Request, response: Response, session: AsyncSession = Depends(get_session)
+    payload: TelegramAuthIn,
+    request: Request,
+    response: Response,
+    session: AsyncSession = Depends(get_session),
 ):
     """Вход по initData из Mini App: авторизуем, если Telegram уже привязан к телефону."""
     settings: Settings = request.app.state.settings
@@ -89,7 +95,10 @@ async def auth_telegram(
 
 @router.post("/auth/phone")
 async def auth_phone(
-    payload: PhoneAuthIn, request: Request, response: Response, session: AsyncSession = Depends(get_session)
+    payload: PhoneAuthIn,
+    request: Request,
+    response: Response,
+    session: AsyncSession = Depends(get_session),
 ):
     """Вход/регистрация семьи по номеру телефона. SMS нет (MVP): номер = ключ семьи."""
     settings: Settings = request.app.state.settings
@@ -125,7 +134,9 @@ async def auth_phone(
 
 
 @router.get("/me")
-async def me(request: Request, event: Optional[str] = None, session: AsyncSession = Depends(get_session)):
+async def me(
+    request: Request, event: Optional[str] = None, session: AsyncSession = Depends(get_session)
+):
     settings: Settings = request.app.state.settings
     account_id = read_family_account_id(request, settings)
     if account_id is None:
@@ -162,8 +173,9 @@ async def submit_registrations(
     except Exception:
         raise HTTPException(status_code=422, detail="invalid_members")
 
-    from models import Event
     from sqlalchemy import select
+
+    from models import Event
 
     result = await session.execute(select(Event).where(Event.slug == slug))
     event = result.scalar_one_or_none()
@@ -195,9 +207,7 @@ async def submit_registrations(
 
 
 @router.post("/admin/telegram-login")
-async def admin_telegram_login(
-    payload: AdminTelegramLoginIn, request: Request, response: Response
-):
+async def admin_telegram_login(payload: AdminTelegramLoginIn, request: Request, response: Response):
     """Вход тренера из Mini App: initData должен принадлежать ADMIN_TG_ID."""
     settings: Settings = request.app.state.settings
     if throttle(client_ip(request), "admin-login"):
@@ -208,3 +218,38 @@ async def admin_telegram_login(
         raise HTTPException(status_code=403, detail="not_admin")
     set_admin_cookie(response, settings)
     return {"ok": True}
+
+
+@router.post("/tg-entry")
+async def tg_entry(payload: TgEntryIn, request: Request, response: Response):
+    """Автомаршрут с лендинга `/` внутри Mini App (вызывает JS лендинга).
+
+    initData приходит в URL-фрагменте и на сервер сам не попадает, поэтому
+    личность проверяем здесь: ссылка со startapp ведёт на событие, тренер
+    попадает в админку (ставим admin-cookie), остальные остаются на заглушке.
+    """
+    settings: Settings = request.app.state.settings
+    data, reason = validate_init_data_detailed(
+        payload.init_data, settings.BOT_TOKEN, settings.INIT_DATA_MAX_AGE
+    )
+    user = data.get("user") if data else None
+    if user is None:
+        logger.warning(
+            "tg-entry: отказ (%s): init_data=%d симв., start_param=%r",
+            reason,
+            len(payload.init_data),
+            payload.start_param or "",
+        )
+        raise HTTPException(status_code=401, detail="invalid_init_data")
+
+    user_id = user.get("id")
+    start_param = payload.start_param.strip()
+    if start_param and slug_is_valid(start_param):
+        logger.info("tg-entry: user %s -> /e/%s", user_id, start_param)
+        return {"redirect": f"/e/{start_param}"}
+    if user_id == settings.ADMIN_TG_ID:
+        logger.info("tg-entry: user %s (админ) -> /admin", user_id)
+        set_admin_cookie(response, settings)
+        return {"redirect": "/admin"}
+    logger.info("tg-entry: user %s -> остаётся на заглушке", user_id)
+    return {"redirect": None}

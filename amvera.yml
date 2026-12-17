@@ -1,0 +1,23 @@
+# Конфигурация Amvera Cloud (https://docs.amvera.ru/applications/environments/python-pip.html).
+#
+# Docker для Amvera не нужен: сборка идёт из requirements.txt (окружение python/pip),
+# приложение запускает uvicorn. Dockerfile и docker-compose.yml остаются для локального
+# запуска и классического VPS.
+#
+# Переменные окружения задаются в личном кабинете (вкладка «Переменные»), не здесь.
+# ВАЖНО: DATABASE_URL на Amvera должен указывать на /data — эта папка переживает
+# пересборку. По умолчанию база легла бы в /app и стиралась бы при каждом деплое:
+#   DATABASE_URL=sqlite+aiosqlite:////data/karate_mvp.db
+meta:
+  environment: python
+  toolchain:
+    name: pip
+    version: "3.12"
+
+build:
+  requirementsPath: requirements.txt
+
+run:
+  command: uvicorn --host 0.0.0.0 --port 5000 main:app
+  containerPort: 5000
+  persistenceMount: /data

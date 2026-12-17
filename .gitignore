@@ -233,3 +233,7 @@ credentials/
 data/
 # Node (сборка CSS)
 node_modules/
+
+
+.claude/
+.vscode/

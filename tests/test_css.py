@@ -9,14 +9,49 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # классы, которые встречаются в шаблонах/JS и должны попасть в сборку
 EXPECTED_CLASSES = [
-    "page", "card", "btn", "btn-primary", "btn-secondary", "btn-danger",
-    "btn-inline", "btn-link", "input", "label", "field", "fields",
-    "field-error", "badge", "badge-ok", "member-card", "member-head",
-    "member-name", "member-selected", "checkbox", "check", "fieldset",
-    "flash", "reg-list", "reg-item", "reg-table", "table-wrap",
-    "event-list", "event-link", "event-title", "h1", "h2", "muted",
-    "small", "center", "stack", "stack-s", "row-between", "phone-input",
-    "phone-link", "result-list", "confirm-row", "emoji",
+    "page",
+    "card",
+    "btn",
+    "btn-primary",
+    "btn-secondary",
+    "btn-danger",
+    "btn-inline",
+    "btn-link",
+    "input",
+    "label",
+    "field",
+    "fields",
+    "field-error",
+    "badge",
+    "badge-ok",
+    "member-card",
+    "member-head",
+    "member-name",
+    "member-selected",
+    "checkbox",
+    "check",
+    "fieldset",
+    "flash",
+    "reg-list",
+    "reg-item",
+    "reg-table",
+    "table-wrap",
+    "event-list",
+    "event-link",
+    "event-title",
+    "h1",
+    "h2",
+    "muted",
+    "small",
+    "center",
+    "stack",
+    "stack-s",
+    "row-between",
+    "phone-input",
+    "phone-link",
+    "result-list",
+    "confirm-row",
+    "emoji",
 ]
 
 
@@ -40,4 +75,6 @@ def collect_used_classes() -> set[str]:
 def test_app_css_exists_and_contains_used_classes():
     css = (ROOT / "static" / "css" / "app.css").read_text(encoding="utf-8")
     for klass in EXPECTED_CLASSES:
-        assert f".{klass}" in css, f"класс .{klass} отсутствует в static/css/app.css — пересоберите CSS (npm run build:css)"
+        assert f".{klass}" in css, (
+            f"класс .{klass} отсутствует в static/css/app.css — пересоберите CSS (npm run build:css)"
+        )
