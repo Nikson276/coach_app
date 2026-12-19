@@ -53,10 +53,40 @@ def make_sessionmaker(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
     return async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
 
 
+def _migrate_sqlite(sync_conn) -> None:
+    """Лёгкие миграции для уже существующей базы: добавляем недостающие колонки.
+
+    create_all не трогает созданные ранее таблицы, поэтому новые поля
+    доезжают только через ALTER TABLE (SQLite умеет только ADD COLUMN).
+    """
+    if sync_conn.dialect.name != "sqlite":
+        return
+    from sqlalchemy import inspect
+
+    inspector = inspect(sync_conn)
+    event_cols = {column["name"] for column in inspector.get_columns("events")}
+    if "status" not in event_cols:
+        sync_conn.exec_driver_sql(
+            "ALTER TABLE events ADD COLUMN status VARCHAR(16) NOT NULL DEFAULT 'active'"
+        )
+    for column in ("req_club", "req_coach", "req_city"):
+        if column not in event_cols:
+            sync_conn.exec_driver_sql(
+                f"ALTER TABLE events ADD COLUMN {column} BOOLEAN NOT NULL DEFAULT 0"
+            )
+    registration_cols = {column["name"] for column in inspector.get_columns("registrations")}
+    for column in ("club", "coach", "city"):
+        if column not in registration_cols:
+            sync_conn.exec_driver_sql(
+                f"ALTER TABLE registrations ADD COLUMN {column} VARCHAR(100)"
+            )
+
+
 async def init_db(engine: AsyncEngine) -> None:
-    """Создаёт таблицы, если их ещё нет."""
+    """Создаёт таблицы, если их ещё нет, и добавляет недостающие колонки."""
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(_migrate_sqlite)
 
 
 async def get_session(request: Request) -> AsyncIterator[AsyncSession]:

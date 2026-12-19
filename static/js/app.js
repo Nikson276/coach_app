@@ -96,7 +96,7 @@ function eventPage() {
         this.step = "error";
         return;
       }
-      if (!this.ev.is_active) {
+      if (!this.ev.is_active || this.ev.status !== "active") {
         this.step = "closed";
         return;
       }
@@ -134,12 +134,15 @@ function eventPage() {
         const reg = member.registered ? member.registration : null;
         this.forms[member.id] = {
           full_name: member.full_name,
-          birth_date: (reg && reg.birth_date) || member.birth_date || "",
+          birth_date: yearOnly((reg && reg.birth_date) || member.birth_date || ""),
           belt_kyu: (reg && reg.belt_kyu) || member.belt_kyu || "",
           age: (reg && reg.age) || "",
           weight: (reg && reg.weight) || "",
           height_size: (reg && reg.height_size) || "",
           comment: (reg && reg.comment) || "",
+          club: (reg && reg.club) || "",
+          coach: (reg && reg.coach) || "",
+          city: (reg && reg.city) || "",
         };
       }
       this.step = "members";
@@ -212,6 +215,9 @@ function eventPage() {
         weight: "",
         height_size: "",
         comment: "",
+        club: "",
+        coach: "",
+        city: "",
       });
     },
 
@@ -219,20 +225,10 @@ function eventPage() {
       this.newMembers = this.newMembers.filter((m) => m.localId !== localId);
     },
 
-    formatDate(memberId) {
-      const form = this.forms[memberId];
-      if (!form) return;
-      const digits = form.birth_date.replace(/\D/g, "").slice(0, 8);
-      let out = digits.slice(0, 2);
-      if (digits.length > 2) out += "." + digits.slice(2, 4);
-      if (digits.length > 4) out += "." + digits.slice(4, 8);
-      form.birth_date = out;
-    },
-
     suggestAge(memberId) {
       const form = this.forms[memberId];
       if (!form || form.age) return;
-      const age = ageFromBirthDate(form.birth_date);
+      const age = ageFromBirthYear(form.birth_date);
       if (age !== null) form.age = String(age);
     },
 
@@ -277,6 +273,9 @@ function eventPage() {
           weight: novel.weight,
           height_size: novel.height_size,
           comment: novel.comment,
+          club: novel.club,
+          coach: novel.coach,
+          city: novel.city,
         });
       }
 
@@ -345,28 +344,26 @@ function eventPage() {
       this.phone = "";
       this.members = [];
       this.newMembers = [];
-      this.step = this.ev && this.ev.is_active ? "phone" : "closed";
+      const open = this.ev && this.ev.is_active && this.ev.status === "active";
+      this.step = open ? "phone" : "closed";
     },
   };
 }
 
-function ageFromBirthDate(value) {
-  const match = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(value || "");
+function ageFromBirthYear(value) {
+  // принимает «ГГГГ» или полную дату «ДД.ММ.ГГГГ» (старые профили)
+  const match = /(\d{4})\s*$/.exec(value || "");
   if (!match) return null;
-  const day = parseInt(match[1], 10);
-  const month = parseInt(match[2], 10);
-  const year = parseInt(match[3], 10);
-  const birth = new Date(year, month - 1, day);
-  if (birth.getFullYear() !== year || birth.getMonth() !== month - 1 || birth.getDate() !== day) {
-    return null;
-  }
-  const today = new Date();
-  let age = today.getFullYear() - year;
-  const beforeBirthday =
-    today.getMonth() < month - 1 ||
-    (today.getMonth() === month - 1 && today.getDate() < day);
-  if (beforeBirthday) age -= 1;
+  const year = parseInt(match[1], 10);
+  const now = new Date().getFullYear();
+  const age = now - year;
   return age >= 0 && age < 120 ? age : null;
+}
+
+/* старые профили могут хранить «ДД.ММ.ГГГГ» — поле ввода теперь только год */
+function yearOnly(value) {
+  const match = /(\d{4})\s*$/.exec(value || "");
+  return match ? match[1] : value || "";
 }
 
 /* ── Админ-страница события: копирование и подтверждения ────── */

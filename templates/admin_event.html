@@ -16,15 +16,27 @@
     <div class="row-between">
       <h1 class="h1">{{ event.title }}</h1>
       <span class="badge {% if event.is_active %}badge-ok{% endif %}">{{ "запись открыта" if event.is_active else "запись закрыта" }}</span>
+      <span class="badge {% if event.status == 'active' %}badge-ok{% endif %}">{{ "Активно" if event.status == 'active' else "Завершено" }}</span>
     </div>
     <p class="muted">📅 {{ event.event_date }}{% if event.location %} · 📍 {{ event.location }}{% endif %}</p>
     {% if event.description %}<p class="muted">{{ event.description }}</p>{% endif %}
     <p class="muted small">Записей: {{ rows | length }}</p>
-    <form method="post" action="/admin/events/{{ event.id }}/toggle">
-      <button class="btn btn-secondary" type="submit">
-        {{ "Закрыть приём заявок" if event.is_active else "Открыть приём заявок" }}
-      </button>
-    </form>
+    <div class="stack-s">
+      <form method="post" action="/admin/events/{{ event.id }}/toggle">
+        <button class="btn btn-secondary" type="submit">
+          {{ "Закрыть приём заявок" if event.is_active else "Открыть приём заявок" }}
+        </button>
+      </form>
+      {% if event.status == 'active' %}
+      <form method="post" action="/admin/events/{{ event.id }}/complete">
+        <button class="btn btn-secondary" type="submit">Завершить</button>
+      </form>
+      {% else %}
+      <form method="post" action="/admin/events/{{ event.id }}/activate">
+        <button class="btn btn-secondary" type="submit">Активировать</button>
+      </form>
+      {% endif %}
+    </div>
   </section>
 
   {# ── Публикация ──────────────────────────────────────────────── #}
@@ -68,8 +80,11 @@
           <span class="muted small">{{ "TG" if row.source == "telegram" else "сайт" }}</span>
         </div>
         <div class="muted small">
-          {% if event.req_birth_date and row.birth_date %}ДР: {{ row.birth_date }}{% endif %}
-          {% if event.req_age and row.age %}{{ " · " if event.req_birth_date and row.birth_date }}{{ row.age }} лет{% endif %}
+          {% if event.req_club and row.club %}Клуб: {{ row.club }}{% endif %}
+          {% if event.req_coach and row.coach %}{{ " · " if event.req_club and row.club }}тренер: {{ row.coach }}{% endif %}
+          {% if event.req_city and row.city %} · {{ row.city }}{% endif %}
+          {% if event.req_birth_date and row.birth_date %} · год рожд.: {{ row.birth_date }}{% endif %}
+          {% if event.req_age and row.age %} · {{ row.age }} лет{% endif %}
           {% if event.req_weight and row.weight %} · {{ row.weight }} кг{% endif %}
           {% if event.req_height_size and row.height_size %} · рост/размер: {{ row.height_size }}{% endif %}
           {% if event.req_belt and row.belt_kyu %} · {{ row.belt_kyu }}{% endif %}
@@ -95,7 +110,10 @@
         <thead>
           <tr>
             <th>#</th><th>ФИО</th>
-            {% if event.req_birth_date %}<th>Дата рожд.</th>{% endif %}
+            {% if event.req_club %}<th>Клуб</th>{% endif %}
+            {% if event.req_coach %}<th>Тренер</th>{% endif %}
+            {% if event.req_city %}<th>Город</th>{% endif %}
+            {% if event.req_birth_date %}<th>Год рожд.</th>{% endif %}
             {% if event.req_age %}<th>Возраст</th>{% endif %}
             {% if event.req_weight %}<th>Вес, кг</th>{% endif %}
             {% if event.req_height_size %}<th>Рост/размер</th>{% endif %}
@@ -108,6 +126,9 @@
           {% for row in rows %}
           <tr>
             <td>{{ loop.index }}</td><td>{{ row.full_name }}</td>
+            {% if event.req_club %}<td>{{ row.club }}</td>{% endif %}
+            {% if event.req_coach %}<td>{{ row.coach }}</td>{% endif %}
+            {% if event.req_city %}<td>{{ row.city }}</td>{% endif %}
             {% if event.req_birth_date %}<td>{{ row.birth_date }}</td>{% endif %}
             {% if event.req_age %}<td>{{ row.age }}</td>{% endif %}
             {% if event.req_weight %}<td>{{ row.weight }}</td>{% endif %}

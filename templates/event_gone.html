@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}{{ event.title }}{% endblock %}
+{% block body %}
+<main class="page">
+  <section class="card">
+    <div class="row-between">
+      <h1 class="h1">{{ event.title }}</h1>
+    </div>
+    <p class="muted">📅 {{ event.event_date }}</p>
+  </section>
+  <section class="card center">
+    <div class="emoji">🔒</div>
+    <p class="muted">Это событие отменено тренером.<br>Если нужно что-то уточнить — напишите тренеру.</p>
+  </section>
+</main>
+{% endblock %}

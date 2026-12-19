@@ -123,11 +123,14 @@
   .check { @apply flex items-center gap-2 py-1.5 text-base; }
   .check input { @apply h-5 w-5; }
 
+  /* плашка итогов операций в админке: должна бросаться в глаза,
+     а не сливаться с обычными карточками */
   .flash {
-    @apply rounded-2xl px-4 py-3 text-sm shadow-sm;
-    background: var(--card);
-    border: 1px solid var(--line);
-    color: var(--fg);
+    @apply rounded-2xl px-4 py-3 text-sm font-medium shadow-sm;
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    border-left: 4px solid #f59e0b;
+    color: #78350f;
     word-break: break-word;
   }
 

@@ -1,17 +1,23 @@
 {% extends "base.html" %}
-{% block title %}Кабинет тренера{% endblock %}
+{% block title %}{{ "Архив событий" if archived else "Кабинет тренера" }}{% endblock %}
 {% block body %}
 <main class="page page-narrow">
   {% if msg %}
   <div class="flash" role="status">{{ msg }}</div>
   {% endif %}
 
+  {% if archived %}
+  <p><a class="btn-link" href="/admin">← К активным событиям</a></p>
+  {% endif %}
+
   <section class="card">
     <div class="row-between">
-      <h1 class="h1">События</h1>
+      <h1 class="h1">{{ "Архив событий" if archived else "События" }}</h1>
+      {% if not archived %}
       <form method="post" action="/admin/logout">
         <button class="btn-link" type="submit">выйти</button>
       </form>
+      {% endif %}
     </div>
 
     {% if events %}
@@ -21,16 +27,27 @@
         <a class="event-link" href="/admin/event/{{ item.id }}">
           <span class="event-title">{{ item.title }}</span>
           <span class="muted small">{{ item.event_date }} · записей: {{ item.count }}</span>
-          {% if not item.is_active %}<span class="badge">закрыта</span>{% endif %}
+          {% if archived %}
+          <span class="badge">завершено</span>
+          {% elif not item.is_active %}<span class="badge">закрыта</span>{% endif %}
         </a>
       </li>
       {% endfor %}
     </ul>
+    {% elif archived %}
+    <p class="muted">Архив пуст — завершённые события появятся здесь.</p>
     {% else %}
     <p class="muted">Пока событий нет — создайте первое ниже.</p>
     {% endif %}
+
+    {% if not archived %}
+    <p class="archive-row">
+      <a class="btn btn-secondary" href="/admin/archive">Архив событий{% if archived_count %} ({{ archived_count }}){% endif %}</a>
+    </p>
+    {% endif %}
   </section>
 
+  {% if not archived %}
   <section class="card">
     <h2 class="h2">Создать новое событие</h2>
     <form method="post" action="/admin/events" class="stack-s">
@@ -57,15 +74,22 @@
       </div>
       <fieldset class="fieldset">
         <legend class="label">Какие данные запрашивать у участников</legend>
+        <label class="check"><input type="checkbox" name="req_club" value="true"> Клуб</label>
+        <label class="check"><input type="checkbox" name="req_coach" value="true"> Тренер</label>
+        <label class="check"><input type="checkbox" name="req_city" value="true"> Город</label>
         <label class="check"><input type="checkbox" name="req_age" value="true"> Возраст, лет</label>
         <label class="check"><input type="checkbox" name="req_weight" value="true"> Вес, кг</label>
         <label class="check"><input type="checkbox" name="req_height_size" value="true"> Рост / размер формы</label>
-        <label class="check"><input type="checkbox" name="req_birth_date" value="true"> Дата рождения</label>
+        <label class="check"><input type="checkbox" name="req_birth_date" value="true"> Год рождения</label>
         <label class="check"><input type="checkbox" name="req_belt" value="true"> Кю / пояс</label>
         <label class="check"><input type="checkbox" name="req_comment" value="true"> Примечание</label>
       </fieldset>
-      <button class="btn btn-primary" type="submit">Создать событие</button>
+      <div class="row-between">
+        <button class="btn btn-primary" type="submit">Создать событие</button>
+        <a class="btn btn-danger" href="/admin/events/delete">Удалить событие</a>
+      </div>
     </form>
   </section>
+  {% endif %}
 </main>
 {% endblock %}

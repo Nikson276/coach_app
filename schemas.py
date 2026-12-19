@@ -43,9 +43,13 @@ class MemberIn(BaseModel):
     weight: str = Field(default="", max_length=20)
     height_size: str = Field(default="", max_length=50)
     comment: str = Field(default="", max_length=500)
+    club: str = Field(default="", max_length=100)
+    coach: str = Field(default="", max_length=100)
+    city: str = Field(default="", max_length=100)
 
     @field_validator(
-        "full_name", "birth_date", "belt_kyu", "age", "weight", "height_size", "comment"
+        "full_name", "birth_date", "belt_kyu", "age", "weight", "height_size", "comment",
+        "club", "coach", "city",
     )
     @classmethod
     def _strip(cls, value: str) -> str:

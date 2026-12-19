@@ -54,9 +54,14 @@ def admin_login(client: TestClient) -> None:
     assert response.status_code == 303, getattr(response, "text", "")
 
 
+# короткие имена флагов -> имена полей формы (birth -> req_birth_date)
+FLAG_ALIASES = {"birth": "birth_date"}
+
+
 def create_event(
     client: TestClient,
     title: str = "Городской турнир",
+    slug: str = "",
     **flags,
 ) -> int:
     """Создаёт событие через админку (сначала логинит тренером), возвращает id.
@@ -65,8 +70,10 @@ def create_event(
     """
     admin_login(client)
     data = {"title": title, "event_date": "15 декабря"}
+    if slug:
+        data["slug"] = slug
     for flag, value in flags.items():
-        name = flag if flag.startswith("req_") else f"req_{flag}"
+        name = flag if flag.startswith("req_") else f"req_{FLAG_ALIASES.get(flag, flag)}"
         data[name] = "true" if value else "false"
     response = client.post("/admin/events", data=data, follow_redirects=False)
     assert response.status_code == 303, response.text

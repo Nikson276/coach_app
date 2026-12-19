@@ -85,6 +85,8 @@ class Event(Base):
     location: Mapped[Optional[str]] = mapped_column(String(300))
     description: Mapped[Optional[str]] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=func.true())
+    # жизненный цикл: active (активно) | completed (завершено, в архиве) | deleted (удалено)
+    status: Mapped[str] = mapped_column(String(16), default="active", server_default="active")
 
     # какие поля запрашивать у участников при записи
     req_age: Mapped[bool] = mapped_column(Boolean, default=False, server_default=func.false())
@@ -97,6 +99,10 @@ class Event(Base):
     )
     req_belt: Mapped[bool] = mapped_column(Boolean, default=False, server_default=func.false())
     req_comment: Mapped[bool] = mapped_column(Boolean, default=False, server_default=func.false())
+    # «межклубные» события: откуда спортсмен
+    req_club: Mapped[bool] = mapped_column(Boolean, default=False, server_default=func.false())
+    req_coach: Mapped[bool] = mapped_column(Boolean, default=False, server_default=func.false())
+    req_city: Mapped[bool] = mapped_column(Boolean, default=False, server_default=func.false())
 
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
@@ -126,6 +132,9 @@ class Registration(Base):
     birth_date: Mapped[Optional[str]] = mapped_column(String(10))
     belt_kyu: Mapped[Optional[str]] = mapped_column(String(50))
     comment: Mapped[Optional[str]] = mapped_column(String(500))
+    club: Mapped[Optional[str]] = mapped_column(String(100))
+    coach: Mapped[Optional[str]] = mapped_column(String(100))
+    city: Mapped[Optional[str]] = mapped_column(String(100))
     source: Mapped[str] = mapped_column(String(16), default="web")  # telegram | web
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)

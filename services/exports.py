@@ -19,8 +19,14 @@ from models import Event
 def _columns(event: Event) -> list[tuple[str, str]]:
     """(ключ, заголовок) — только поля, включённые тренером, плюс всегда нужные."""
     columns: list[tuple[str, str]] = [("full_name", "ФИО")]
+    if event.req_club:
+        columns.append(("club", "Клуб"))
+    if event.req_coach:
+        columns.append(("coach", "Тренер"))
+    if event.req_city:
+        columns.append(("city", "Город"))
     if event.req_birth_date:
-        columns.append(("birth_date", "Дата рождения"))
+        columns.append(("birth_date", "Год рождения"))
     if event.req_age:
         columns.append(("age", "Возраст"))
     if event.req_weight:
@@ -108,6 +114,12 @@ def build_chat_list(event: Event, rows: list[dict]) -> str:
     lines: list[str] = []
     for number, row in enumerate(rows, start=1):
         parts: list[str] = []
+        if event.req_club and row.get("club"):
+            parts.append(str(row["club"]))
+        if event.req_coach and row.get("coach"):
+            parts.append(f"тренер {row['coach']}")
+        if event.req_city and row.get("city"):
+            parts.append(str(row["city"]))
         if event.req_age and row.get("age"):
             parts.append(_plural_years(str(row["age"])))
         if event.req_weight and row.get("weight"):
