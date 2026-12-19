@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Удаление события{% endblock %}
+{% block body %}
+<main class="page page-narrow">
+  <p><a class="btn-link" href="/admin">← Назад к событиям</a></p>
+
+  <section class="card">
+    <h1 class="h1">Удалить событие</h1>
+    <p class="muted">
+      Выберите событие для удаления. Оно исчезнет из всех списков,
+      а по старой ссылке родители увидят сообщение об отмене.
+      <strong>Восстановить будет нельзя</strong> — лучше завершить событие.
+    </p>
+
+    {% if events %}
+    <form method="post" action="/admin/events/delete-select" class="stack-s">
+      <fieldset class="fieldset">
+        {% for item in events %}
+        <label class="check">
+          <input type="radio" name="event_id" value="{{ item.id }}" required>
+          {{ item.title }}
+          <span class="muted small">({{ item.event_date }} · записей: {{ item.count }}{% if item.archived %}, в архиве{% endif %})</span>
+        </label>
+        {% endfor %}
+      </fieldset>
+      <button class="btn btn-danger" type="submit">Продолжить</button>
+    </form>
+    {% else %}
+    <p class="muted">Событий нет — удалять нечего.</p>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

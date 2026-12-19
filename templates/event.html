@@ -7,7 +7,7 @@
   <section class="card">
     <div class="row-between">
       <h1 class="h1" x-text="ev.title"></h1>
-      <span class="badge" x-show="!ev.is_active" x-cloak>Запись закрыта</span>
+      <span class="badge" x-show="!ev.is_active || ev.status !== 'active'" x-cloak>Запись закрыта</span>
     </div>
     <p class="muted" x-show="ev.event_date" x-text="'📅 ' + ev.event_date"></p>
     <p class="muted" x-show="ev.location" x-text="'📍 ' + ev.location"></p>
@@ -64,6 +64,33 @@
           </p>
 
           <div class="fields" x-show="selected[member.id]">
+            <template x-if="ev.req_club">
+              <div class="field">
+                <label class="label">Клуб *</label>
+                <input type="text" class="input"
+                       placeholder="например, СК «Восход»"
+                       x-model="forms[member.id].club">
+                <p class="field-error" x-show="err(member.id, 'club')" x-text="err(member.id, 'club')"></p>
+              </div>
+            </template>
+            <template x-if="ev.req_coach">
+              <div class="field">
+                <label class="label">Тренер *</label>
+                <input type="text" class="input"
+                       placeholder="Фамилия Имя"
+                       x-model="forms[member.id].coach">
+                <p class="field-error" x-show="err(member.id, 'coach')" x-text="err(member.id, 'coach')"></p>
+              </div>
+            </template>
+            <template x-if="ev.req_city">
+              <div class="field">
+                <label class="label">Город *</label>
+                <input type="text" class="input"
+                       placeholder="например, Москва"
+                       x-model="forms[member.id].city">
+                <p class="field-error" x-show="err(member.id, 'city')" x-text="err(member.id, 'city')"></p>
+              </div>
+            </template>
             <template x-if="ev.req_age">
               <div class="field">
                 <label class="label">Возраст, лет *</label>
@@ -94,11 +121,10 @@
             </template>
             <template x-if="ev.req_birth_date">
               <div class="field">
-                <label class="label">Дата рождения *</label>
+                <label class="label">Год рождения *</label>
                 <input type="text" inputmode="numeric" class="input"
-                       placeholder="ДД.ММ.ГГГГ" maxlength="10"
-                       x-model="forms[member.id].birth_date"
-                       @input="formatDate(member.id)">
+                       placeholder="например, 2015" maxlength="4"
+                       x-model="forms[member.id].birth_date">
                 <p class="field-error" x-show="err(member.id, 'birth_date')" x-text="err(member.id, 'birth_date')"></p>
               </div>
             </template>
@@ -137,11 +163,35 @@
                      x-model="novel.full_name">
               <p class="field-error" x-show="err(novel.localId, 'full_name', true)" x-text="err(novel.localId, 'full_name', true)"></p>
             </div>
+            <template x-if="ev.req_club">
+              <div class="field">
+                <label class="label">Клуб *</label>
+                <input type="text" class="input" placeholder="например, СК «Восход»"
+                       x-model="novel.club">
+                <p class="field-error" x-show="err(novel.localId, 'club', true)" x-text="err(novel.localId, 'club', true)"></p>
+              </div>
+            </template>
+            <template x-if="ev.req_coach">
+              <div class="field">
+                <label class="label">Тренер *</label>
+                <input type="text" class="input" placeholder="Фамилия Имя"
+                       x-model="novel.coach">
+                <p class="field-error" x-show="err(novel.localId, 'coach', true)" x-text="err(novel.localId, 'coach', true)"></p>
+              </div>
+            </template>
+            <template x-if="ev.req_city">
+              <div class="field">
+                <label class="label">Город *</label>
+                <input type="text" class="input" placeholder="например, Москва"
+                       x-model="novel.city">
+                <p class="field-error" x-show="err(novel.localId, 'city', true)" x-text="err(novel.localId, 'city', true)"></p>
+              </div>
+            </template>
             <template x-if="ev.req_birth_date">
               <div class="field">
-                <label class="label">Дата рождения *</label>
+                <label class="label">Год рождения *</label>
                 <input type="text" inputmode="numeric" class="input"
-                       placeholder="ДД.ММ.ГГГГ" maxlength="10"
+                       placeholder="ГГГГ" maxlength="4"
                        x-model="novel.birth_date">
                 <p class="field-error" x-show="err(novel.localId, 'birth_date', true)" x-text="err(novel.localId, 'birth_date', true)"></p>
               </div>

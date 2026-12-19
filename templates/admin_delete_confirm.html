@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Подтвердите удаление{% endblock %}
+{% block body %}
+<main class="page page-narrow">
+  <section class="card">
+    <h1 class="h1">Удалить событие?</h1>
+    <p>
+      <strong>{{ event.title }}</strong> · {{ event.event_date }} · записей: {{ count }}
+    </p>
+    <p class="muted">
+      Событие исчезнет из списков и архива, а по старой ссылке
+      родители увидят сообщение об отмене. Восстановить удаление нельзя.
+    </p>
+    <div class="stack-s">
+      <form method="post" action="/admin/events/{{ event.id }}/delete">
+        <button class="btn btn-danger" type="submit">Да, удалить событие</button>
+      </form>
+      <p><a class="btn btn-secondary" href="/admin">Отмена</a></p>
+    </div>
+  </section>
+</main>
+{% endblock %}

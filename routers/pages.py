@@ -26,12 +26,16 @@ def event_public_dict(event: Event) -> dict:
         "location": event.location or "",
         "description": event.description or "",
         "is_active": event.is_active,
+        "status": event.status,
         "req_age": event.req_age,
         "req_weight": event.req_weight,
         "req_height_size": event.req_height_size,
         "req_birth_date": event.req_birth_date,
         "req_belt": event.req_belt,
         "req_comment": event.req_comment,
+        "req_club": event.req_club,
+        "req_coach": event.req_coach,
+        "req_city": event.req_city,
     }
 
 
@@ -83,6 +87,9 @@ async def family_me(
                         "birth_date": registration.birth_date or "",
                         "belt_kyu": registration.belt_kyu or "",
                         "comment": registration.comment or "",
+                        "club": registration.club or "",
+                        "coach": registration.coach or "",
+                        "city": registration.city or "",
                     }
                     if registration
                     else None
@@ -132,6 +139,13 @@ async def event_page(request: Request, slug: str):
     if event is None:
         return templates.TemplateResponse(
             request, "error.html", {"message": "Событие не найдено"}, status_code=404
+        )
+    if event.status == "deleted":
+        # удалённое событие не 404: по старой ссылке — понятный текст об отмене
+        return templates.TemplateResponse(
+            request,
+            "event_gone.html",
+            {"event": event},
         )
 
     start_param = request.query_params.get("tgWebAppStartParam")

@@ -20,7 +20,9 @@ def _create_event_with_slug(client, title: str, slug: str, **flags) -> str:
 
     admin_login(client)
     data = {"title": title, "event_date": "15 декабря", "slug": slug}
-    data.update({f"req_{flag}": "true" for flag in flags})
+    from tests.helpers import FLAG_ALIASES
+
+    data.update({f"req_{FLAG_ALIASES.get(flag, flag)}": "true" for flag in flags})
     response = client.post("/admin/events", data=data, follow_redirects=False)
     assert response.status_code == 303, response.text
     return slug
@@ -139,13 +141,47 @@ def test_required_fields_validated(client):
     )
     login_family(client)
     response = submit(
-        client, slug, [{"full_name": "Иван", "weight": "30", "birth_date": "32.13.2020"}]
+        client, slug, [{"full_name": "Иван", "weight": "30", "birth_date": "не год"}]
     )
     assert response.status_code == 422
     errors = response.json()["errors"]
     fields = {(e["field"], e["index"]) for e in errors}
     assert ("age", 0) in fields
     assert ("birth_date", 0) in fields
+
+
+def test_birth_year_formats(client):
+    """Поле «Год рождения»: год — норм, старый формат ДД.ММ.ГГГГ сворачивается в год."""
+    from datetime import datetime
+
+    slug = _create_event_with_slug(client, "Турнир ГР", "gr-format", birth=True)
+    login_family(client)
+
+    # полный формат из старых данных принимается и сохраняется как год
+    ok = submit(client, slug, [{"full_name": "Старый формат", "birth_date": "15.03.2015"}])
+    assert ok.status_code == 200, ok.text
+
+    # просто год — норм
+    ok = submit(client, slug, [{"full_name": "Год без дня", "birth_date": "2018"}])
+    assert ok.status_code == 200, ok.text
+
+    # будущий год вне диапазона — ошибка валидации
+    future = submit(
+        client,
+        slug,
+        [{"full_name": "Из будущего", "birth_date": str(datetime.now().year + 1)}],
+    )
+    assert future.status_code == 422
+    fields = {(e["field"], e["index"]) for e in future.json()["errors"]}
+    assert ("birth_date", 0) in fields
+
+    # в заявке/профиле остался год, а не полная дата
+    from tests.helpers import ADMIN_SECRET
+
+    client.post("/admin/login", data={"token": ADMIN_SECRET}, follow_redirects=False)
+    page = client.get("/admin/event/1")
+    assert "15.03.2015" not in page.text
+    assert "2015" in page.text
 
 
 def test_optional_comment_can_be_empty(client):

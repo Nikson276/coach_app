@@ -80,6 +80,9 @@ async def merged_rows_async(session, event: Event) -> list[dict]:
                 "birth_date": registration.birth_date or "",
                 "belt_kyu": registration.belt_kyu or "",
                 "comment": registration.comment or "",
+                "club": registration.club or "",
+                "coach": registration.coach or "",
+                "city": registration.city or "",
                 "phone": account.phone,
                 "phone_pretty": format_phone(account.phone),
                 "source": registration.source,
@@ -127,9 +130,12 @@ async def admin_root(request: Request, token: Optional[str] = None, msg: Optiona
             result = await session.execute(
                 select(Event)
                 .options(selectinload(Event.registrations))
+                .where(Event.status != "deleted")
                 .order_by(Event.created_at.desc(), Event.id.desc())
             )
             events = result.scalars().all()
+        active = [event for event in events if event.status == "active"]
+        archived_count = len(events) - len(active)
         events_view = [
             {
                 "id": event.id,
@@ -139,14 +145,148 @@ async def admin_root(request: Request, token: Optional[str] = None, msg: Optiona
                 "is_active": event.is_active,
                 "count": len(event.registrations),
             }
-            for event in events
+            for event in active
         ]
         return templates.TemplateResponse(
             request,
             "admin.html",
-            {"events": events_view, "msg": msg},
+            {"events": events_view, "msg": msg, "archived": False, "archived_count": archived_count},
         )
     return templates.TemplateResponse(request, "admin_login.html", {"error": None})
+
+
+@router.get("/archive")
+async def admin_archive(request: Request, msg: Optional[str] = None):
+    """Архив: завершённые события. Список как на главной, но без кнопок создания."""
+    if not is_admin(request):
+        return RedirectResponse("/admin", status_code=303)
+    sessionmaker = request.app.state.sessionmaker
+    async with sessionmaker() as session:
+        result = await session.execute(
+            select(Event)
+            .options(selectinload(Event.registrations))
+            .where(Event.status == "completed")
+            .order_by(Event.created_at.desc(), Event.id.desc())
+        )
+        events = result.scalars().all()
+    events_view = [
+        {
+            "id": event.id,
+            "slug": event.slug,
+            "title": event.title,
+            "event_date": event.event_date,
+            "is_active": event.is_active,
+            "count": len(event.registrations),
+        }
+        for event in events
+    ]
+    return templates.TemplateResponse(
+        request,
+        "admin.html",
+        {"events": events_view, "msg": msg, "archived": True, "archived_count": 0},
+    )
+
+
+@router.get("/events/delete")
+async def delete_event_screen(request: Request):
+    """Экран выбора события на удаление (перед подтверждением)."""
+    if not is_admin(request):
+        return RedirectResponse("/admin", status_code=303)
+    sessionmaker = request.app.state.sessionmaker
+    async with sessionmaker() as session:
+        result = await session.execute(
+            select(Event)
+            .options(selectinload(Event.registrations))
+            .where(Event.status != "deleted")
+            .order_by(Event.created_at.desc(), Event.id.desc())
+        )
+        events = result.scalars().all()
+    events_view = [
+        {
+            "id": event.id,
+            "title": event.title,
+            "event_date": event.event_date,
+            "archived": event.status == "completed",
+            "count": len(event.registrations),
+        }
+        for event in events
+    ]
+    return templates.TemplateResponse(
+        request,
+        "admin_delete.html",
+        {"events": events_view},
+    )
+
+
+@router.post("/events/delete-select")
+async def delete_event_select(request: Request, event_id: int = Form(default=0)):
+    """Экран подтверждения: показываем, что именно удалится и что это необратимо."""
+    if not is_admin(request):
+        return RedirectResponse("/admin", status_code=303)
+    if not event_id:
+        return admin_redirect("/admin/events/delete", msg="Сначала выберите событие")
+    sessionmaker = request.app.state.sessionmaker
+    async with sessionmaker() as session:
+        event = await _require_event(request, event_id, session)
+    if event is None or event.status == "deleted":
+        return admin_redirect("/admin/events/delete", msg="Событие не найдено")
+    return templates.TemplateResponse(
+        request,
+        "admin_delete_confirm.html",
+        {"event": event, "count": len(event.registrations)},
+    )
+
+
+@router.post("/events/{event_id}/delete")
+async def delete_event(request: Request, event_id: int):
+    """Удаление мягкое: статус deleted скрывает событие из всех списков,
+    а родительская ссылка продолжает открываться с сообщением об отмене."""
+    if not is_admin(request):
+        return RedirectResponse("/admin", status_code=303)
+    sessionmaker = request.app.state.sessionmaker
+    async with sessionmaker() as session:
+        event = await session.get(Event, event_id)
+        if event is None or event.status == "deleted":
+            return admin_redirect("/admin", msg="Событие не найдено")
+        event.status = "deleted"
+        await session.commit()
+    return admin_redirect("/admin", msg="Событие удалено")
+
+
+@router.post("/events/{event_id}/complete")
+async def complete_event(request: Request, event_id: int):
+    """Завершить событие: уезжает в архив и закрывает приём заявок
+    (чтобы у админа не висела плашка «запись открыта» на завершённом)."""
+    if not is_admin(request):
+        return RedirectResponse("/admin", status_code=303)
+    sessionmaker = request.app.state.sessionmaker
+    async with sessionmaker() as session:
+        event = await session.get(Event, event_id)
+        if event is None:
+            return admin_redirect("/admin", msg="Событие не найдено")
+        event.status = "completed"
+        event.is_active = False
+        await session.commit()
+    return admin_redirect(
+        f"/admin/event/{event.id}", msg="Событие завершено — перенесено в архив, приём заявок закрыт"
+    )
+
+
+@router.post("/events/{event_id}/activate")
+async def activate_event(request: Request, event_id: int):
+    """Вернуть из архива в активные и снова открыть приём заявок
+    (зеркально к «Завершить», который приём закрывает)."""
+    if not is_admin(request):
+        return RedirectResponse("/admin", status_code=303)
+    sessionmaker = request.app.state.sessionmaker
+    async with sessionmaker() as session:
+        event = await session.get(Event, event_id)
+        if event is None:
+            return admin_redirect("/admin", msg="Событие не найдено")
+        event.status = "active"
+        event.is_active = True
+        await session.commit()
+    return admin_redirect(f"/admin/event/{event.id}", msg="Событие снова активно, приём заявок открыт")
 
 
 @router.get("/login")
@@ -202,6 +342,9 @@ async def create_event(
     req_birth_date: bool = Form(default=False),
     req_belt: bool = Form(default=False),
     req_comment: bool = Form(default=False),
+    req_club: bool = Form(default=False),
+    req_coach: bool = Form(default=False),
+    req_city: bool = Form(default=False),
 ):
     if not is_admin(request):
         return RedirectResponse("/admin", status_code=303)
@@ -239,6 +382,9 @@ async def create_event(
             req_birth_date=req_birth_date,
             req_belt=req_belt,
             req_comment=req_comment,
+            req_club=req_club,
+            req_coach=req_coach,
+            req_city=req_city,
             created_at=utcnow(),
         )
         session.add(event)

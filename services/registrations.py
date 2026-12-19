@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import Optional
 
 from sqlalchemy import delete as sa_delete
@@ -56,12 +56,19 @@ class SubmitOutcome:
         return "Вы записаны!"
 
 
-def validate_birth_date(value: str) -> bool:
-    try:
-        datetime.strptime(value, "%d.%m.%Y")
-    except ValueError:
-        return False
-    return True
+def normalize_birth_year(value: str) -> Optional[str]:
+    """«2015» или «15.03.2015» (старые данные) -> год «2015»; иначе None.
+
+    Полная дата принимается, но сохраняем только год: поле в форме —
+    «Год рождения» (CA-001), полная дата решена не запрашивать.
+    """
+    match = re.search(r"(\d{4})\s*$", value or "")
+    if match is None:
+        return None
+    year = int(match.group(1))
+    if not 1900 <= year <= utcnow().year:
+        return None
+    return match.group(1)
 
 
 def validate_items(event: Event, items: list[MemberIn]) -> list[ItemError]:
@@ -71,13 +78,12 @@ def validate_items(event: Event, items: list[MemberIn]) -> list[ItemError]:
         if not item.full_name:
             errors.append(ItemError(index, "full_name", "Укажите ФИО участника"))
 
-        if event.req_birth_date:
-            if not item.birth_date:
-                errors.append(ItemError(index, "birth_date", "Укажите дату рождения"))
-            elif not validate_birth_date(item.birth_date):
-                errors.append(ItemError(index, "birth_date", "Формат даты: ДД.ММ.ГГГГ"))
-        elif item.birth_date and not validate_birth_date(item.birth_date):
-            errors.append(ItemError(index, "birth_date", "Формат даты: ДД.ММ.ГГГГ"))
+        if event.req_birth_date and not item.birth_date:
+            errors.append(ItemError(index, "birth_date", "Укажите год рождения"))
+        elif item.birth_date and normalize_birth_year(item.birth_date) is None:
+            errors.append(
+                ItemError(index, "birth_date", "Формат: год, 4 цифры (например, 2015)")
+            )
 
         if event.req_age and not item.age:
             errors.append(ItemError(index, "age", "Укажите возраст"))
@@ -90,6 +96,12 @@ def validate_items(event: Event, items: list[MemberIn]) -> list[ItemError]:
             errors.append(ItemError(index, "height_size", "Укажите рост или размер формы"))
         if event.req_belt and not item.belt_kyu:
             errors.append(ItemError(index, "belt_kyu", "Укажите пояс (кю)"))
+        if event.req_club and not item.club:
+            errors.append(ItemError(index, "club", "Укажите клуб"))
+        if event.req_coach and not item.coach:
+            errors.append(ItemError(index, "coach", "Укажите тренера"))
+        if event.req_city and not item.city:
+            errors.append(ItemError(index, "city", "Укажите город"))
         # комментарий — необязательное поле, даже если включено
     return errors
 
@@ -150,6 +162,9 @@ async def _upsert_registration(
         birth_date=item.birth_date or None,
         belt_kyu=item.belt_kyu or None,
         comment=item.comment or None,
+        club=item.club or None,
+        coach=item.coach or None,
+        city=item.city or None,
     )
     if registration is not None:
         for key, value in values.items():
@@ -222,6 +237,9 @@ async def _process(
                 session.add(member)
                 await session.flush()
 
+        # храним только год (полная дата, если ввели, сворачивается в год)
+        if item.birth_date:
+            item.birth_date = normalize_birth_year(item.birth_date) or item.birth_date
         _update_member_profile(member, item)
         status = await _upsert_registration(session, event, member, item, source)
         outcome.results.append(
@@ -247,9 +265,10 @@ async def submit_registrations(
     (заявки удаляются); используется, пока приём заявок открыт.
     """
     remove_ids = remove_member_ids or []
-    # свежие данные события: is_active мог измениться с момента отрисовки страницы
+    # свежие данные события: is_active и status могли измениться с момента
+    # отрисовки страницы; завершённое или удалённое событие приём не открывает
     fresh = await session.get(Event, event.id)
-    if fresh is None or not fresh.is_active:
+    if fresh is None or not fresh.is_active or fresh.status != "active":
         raise RegistrationClosed()
     event = fresh
 
