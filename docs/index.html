@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Documentation</title>
+  <meta name="description" content="Description">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="stylesheet" href="//cdn.jsdelivr.net/npm/docsify@5/dist/themes/core.min.css">
+  <link rel="stylesheet" href="//cdn.jsdelivr.net/npm/docsify@5/dist/themes/addons/vue.min.css">
+</head>
+<body>
+  <div id="app"></div>
+  <script>
+    window.$docsify = {
+      name: 'Coach APP',
+      repo: 'https://github.com/Nikson276/coach_app',
+      loadSidebar: false,
+      loadNavbar: true,
+      coverpage: false,
+      // ссылки в .md считать от каталога текущего файла, а не от корня docs/
+      // (иначе ./CA-001.md внутри features/ ищется в корне и даёт 404)
+      relativePath: true,
+      kroki: {
+        langs: [
+          "actdiag",
+          "blockdiag",
+          "bpmn",
+          "bytefield",
+          "c4plantuml",
+          "d2",
+          "dbml",
+          "ditaa",
+          "erd",
+          "excalidraw",
+          "graphviz",
+          "mermaid",
+          "nomnoml",
+          "nwdiag",
+          "packetdiag",
+          "pikchr",
+          "plantuml",
+          "rackdiag",
+          "seqdiag",
+          "structurizr",
+          "svgbob",
+          "symbolator",
+          "tikz",
+          "vega",
+          "vegalite",
+          "wavedrom",
+          "wireviz",
+        ],
+        // default
+        serverPath: "//kroki.io/",
+      },
+    }
+  </script>
+  <!-- Docsify resource -->
+  <script src="//cdn.jsdelivr.net/npm/docsify@5"></script>
+  <script src="//unpkg.com/docsify-kroki"></script>
+</body>
+</html>
