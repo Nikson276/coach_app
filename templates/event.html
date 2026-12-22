@@ -20,12 +20,11 @@
     <p class="muted">Приём заявок на это событие закрыт.<br>Если нужно изменить запись — напишите тренеру.</p>
   </section>
 
-  {# ── Шаг: телефон ────────────────────────────────────────────── #}
+  {# ── Шаг: телефон (для существующего номера — ещё и PIN, CA-002) ── #}
   <section class="card" x-show="step === 'phone'" x-cloak>
     <h2 class="h2">Ваш номер телефона</h2>
     <p class="muted">
-      Тренер увидит его для связи. Больше ничего не нужно:
-      в следующий раз вход будет автоматическим.
+      Тренер увидит его для связи. Если вы уже записывались — введите код доступа.
     </p>
     <input
       type="tel" inputmode="tel" autocomplete="tel"
@@ -33,8 +32,18 @@
       x-model="phoneDisplay" @input="formatPhone()" @keydown.enter="submitPhone()"
     >
     <p class="field-error" x-show="phoneError" x-text="phoneError" x-cloak></p>
+    <div class="field" x-show="needPin" x-cloak>
+      <label class="label">Код доступа (PIN)</label>
+      <input
+        type="text" inputmode="numeric" maxlength="4"
+        class="input pin-input" placeholder="0000"
+        x-model="pin" @keydown.enter="submitPhone()"
+      >
+      <p class="muted small">Забыли код — его восстановит тренер.</p>
+      <p class="field-error" x-show="pinError" x-text="pinError" x-cloak></p>
+    </div>
     <button class="btn btn-primary" @click="submitPhone()" :disabled="submitting">
-      <span x-show="!submitting">Продолжить</span>
+      <span x-show="!submitting" x-text="needPin ? 'Войти' : 'Продолжить'"></span>
       <span x-show="submitting" x-cloak>Подождите…</span>
     </button>
   </section>
@@ -42,6 +51,11 @@
   {# ── Шаг: участники ──────────────────────────────────────────── #}
   <template x-if="step === 'members'">
     <section class="stack">
+      {# новый PIN показываем сразу после ввода телефона (CA-002, FR-6) #}
+      <div class="flash" x-show="newPin" x-cloak>
+        Ваш код доступа для входа с других устройств: <strong x-text="newPin"></strong>.
+        Сохраните его. Если забудете — код можно восстановить через тренера.
+      </div>
       <div class="card">
         <h2 class="h2">Кого записываем</h2>
         <p class="muted small">
@@ -258,6 +272,10 @@
   <section class="card center" x-show="step === 'success'" x-cloak>
     <div class="emoji">✅</div>
     <h2 class="h2" x-text="successMessage"></h2>
+    <div class="flash" x-show="newPin" x-cloak>
+      Ваш код доступа для входа с других устройств: <strong x-text="newPin"></strong>.
+      Сохраните его. Если забудете — код можно восстановить через тренера.
+    </div>
     <ul class="result-list">
       <template x-for="result in results" :key="result.member_id">
         <li>

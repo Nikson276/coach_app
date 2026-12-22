@@ -81,6 +81,29 @@ def create_event(
     return int(location.rsplit("/", 1)[1].split("?")[0])
 
 
-def login_family(client: TestClient, phone: str = "89991234567") -> None:
+def register_family(client: TestClient, phone: str = "89991234567") -> str:
+    """Создаёт семью через /api/auth/phone (CA-002) и возвращает её PIN.
+
+    В ответе также ставится cookie-сессия.
+    """
     response = client.post("/api/auth/phone", json={"phone": phone, "init_data": ""})
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["authenticated"] is True and data["is_new"] is True
+    return data["pin_code"]
+
+
+def login_family(client: TestClient, phone: str = "89991234567", pin: str | None = None) -> None:
+    """Вход семьи: новый номер создаёт семью, существующий требует PIN.
+
+    Повторный вход в том же браузере (куки клиента) PIN не требует.
+    """
+    response = client.post(
+        "/api/auth/phone", json={"phone": phone, "pin": pin or "", "init_data": ""}
+    )
+    if response.status_code == 401:
+        assert pin, "существующий номер без PIN не входит: передайте pin"
+        response = client.post(
+            "/api/auth/phone", json={"phone": phone, "pin": pin, "init_data": ""}
+        )
     assert response.status_code == 200, response.text

@@ -52,6 +52,13 @@ EXPECTED_CLASSES = [
     "result-list",
     "confirm-row",
     "emoji",
+    "event-card",
+    "event-card-title",
+    "member-line",
+    "pin-box",
+    "pin-value",
+    "pin-input",
+    "archive-box",
 ]
 
 

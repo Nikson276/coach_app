@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from models import Event, Member, Registration, utcnow
+from models import Account, Event, Member, Registration, utcnow
 from schemas import MemberIn
 
 logger = logging.getLogger(__name__)
@@ -290,3 +290,41 @@ async def get_event_with_registrations(session: AsyncSession, event_id: int) -> 
         select(Event).where(Event.id == event_id).options(selectinload(Event.registrations))
     )
     return result.scalar_one_or_none()
+
+
+async def family_cabinet_events(session: AsyncSession, account: Account) -> list[dict]:
+    """События для кабинета на `/` (CA-002, FR-3/FR-4): только те, где у участников
+    семьи есть заявки, удалённые исключаются, свежие сверху. В карточке — записанные
+    участники семьи с данными их заявок (чужие семьи и участники не попадают)."""
+    result = await session.execute(
+        select(Registration, Member, Event)
+        .join(Member, Registration.member_id == Member.id)
+        .join(Event, Registration.event_id == Event.id)
+        .where(Member.account_id == account.id, Event.status != "deleted")
+        .order_by(Event.created_at.desc(), Event.id.desc(), Registration.id)
+    )
+    cards: dict[int, dict] = {}
+    for registration, member, event in result.all():
+        card = cards.get(event.id)
+        if card is None:
+            card = {
+                "slug": event.slug,
+                "title": event.title,
+                "event_date": event.event_date,
+                "location": event.location or "",
+                "status": event.status,
+                "is_active": event.is_active,
+                "members": [],
+            }
+            cards[event.id] = card
+        card["members"].append(
+            {
+                "full_name": member.full_name,
+                "age": registration.age or "",
+                "weight": registration.weight or "",
+                "height_size": registration.height_size or "",
+                "birth_date": registration.birth_date or "",
+                "belt_kyu": registration.belt_kyu or "",
+            }
+        )
+    return list(cards.values())

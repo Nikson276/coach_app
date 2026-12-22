@@ -17,27 +17,42 @@ function detectTelegram() {
     : null;
 }
 
-/* ── Лендинг `/`: автомаршрут внутри Mini App ───────────────── */
+/* ── Лендинг `/`: кабинет родителя (CA-002) ─────────────────── */
 
-function tgEntryPage() {
+function cabinetPage() {
+  const bootstrap = window.BOOTSTRAP || {};
+  const me = bootstrap.me || null;
+  const emptyEvents = { active: [], completed: [] };
+
   return {
+    me,
+    events: (me && me.events) || emptyEvents,
     entryStatus: "",
+    phoneDisplay: "",
+    phoneError: "",
+    pin: "",
+    pinError: "",
+    needPin: false,
+    submitting: false,
+    tg: detectTelegram(),
+
     async init() {
-      const tg = detectTelegram();
-      // вне Telegram (ВК/Max/браузер) лендинг просто остаётся заглушкой
-      if (!tg) return;
-      // видимый маркер: строка появляется только на свежей странице в Telegram
-      this.entryStatus = "Telegram: проверка входа…";
-      if (!tg.initData) {
-        this.entryStatus = "Telegram: пустой initData — откройте мини-апп из бота";
-        console.warn("[tg-entry] initData пуст");
-        return;
+      if (this.tg) {
+        try {
+          this.tg.ready();
+          this.tg.expand();
+        } catch (e) { /* старый клиент — не критично */ }
       }
-      const startParam = (tg.initDataUnsafe && tg.initDataUnsafe.start_param) || "";
+      if (this.me) return; // кабинет отрисован по cookie
+      // вне Telegram (ВК/Max/браузер) показываем заглушку и форму входа
+      if (!this.tg || !this.tg.initData) return;
+      // Mini App: автомаршрут — startapp ведёт на событие, тренер попадает в админку,
+      // привязанная семья авторизуется (после reload кабинет отрисуется)
+      this.entryStatus = "Telegram: проверка входа…";
       try {
         const response = await postJSON("/api/tg-entry", {
-          init_data: tg.initData,
-          start_param: startParam,
+          init_data: this.tg.initData,
+          start_param: (this.tg.initDataUnsafe && this.tg.initDataUnsafe.start_param) || "",
         });
         if (!response.ok) {
           this.entryStatus = "Сервер ответил " + response.status + " на /api/tg-entry";
@@ -49,11 +64,107 @@ function tgEntryPage() {
           window.location.replace(data.redirect);
           return;
         }
-        this.entryStatus = ""; // обычный пользователь: остаёмся на заглушке
+        if (data.authenticated) {
+          window.location.reload();
+          return;
+        }
+        // Telegram не привязан к семье: вход по телефону + PIN привяжет его (FR-8)
+        this.entryStatus = "";
       } catch (e) {
         this.entryStatus = "Нет связи с сервером — проверьте туннель и домен мини-аппа";
         console.warn("[tg-entry] сеть недоступна:", e);
       }
+    },
+
+    /* --- вход по телефону (+ PIN для существующего номера) --- */
+
+    formatPhone() {
+      let digits = this.phoneDisplay.replace(/\D/g, "");
+      if (digits.startsWith("8")) digits = "7" + digits.slice(1);
+      if (digits && !digits.startsWith("7")) digits = "7" + digits;
+      digits = digits.slice(0, 11);
+      let out = "";
+      if (digits.length > 0) out = "+7";
+      if (digits.length > 1) out += " (" + digits.slice(1, 4);
+      if (digits.length >= 4) out += ")";
+      if (digits.length > 4) out += " " + digits.slice(4, 7);
+      if (digits.length > 7) out += "-" + digits.slice(7, 9);
+      if (digits.length > 9) out += "-" + digits.slice(9, 11);
+      this.phoneDisplay = out;
+    },
+
+    async submitLogin() {
+      if (this.submitting) return;
+      const digits = this.phoneDisplay.replace(/\D/g, "");
+      if (digits.length !== 11) {
+        this.phoneError = "Введите номер полностью: 11 цифр";
+        return;
+      }
+      this.phoneError = "";
+      if (this.needPin && !/^\d{4}$/.test(this.pin)) {
+        this.pinError = "Введите 4-значный код";
+        return;
+      }
+      this.pinError = "";
+      this.submitting = true;
+      try {
+        const response = await postJSON("/api/auth/phone", {
+          phone: this.phoneDisplay,
+          pin: this.needPin ? this.pin : "",
+          login_only: true, // на `/` новые номера не создаются (FR-14)
+          init_data: this.tg ? this.tg.initData : "",
+        });
+        if (response.ok) {
+          const data = await response.json();
+          if (data.authenticated) {
+            this.applyMe(data);
+            return;
+          }
+        }
+        const data = await response.json().catch(() => ({}));
+        const detail = data.detail || {};
+        if (response.status === 404) {
+          this.phoneError = "Этот номер ещё не записан — откройте ссылку на мероприятие из чата группы.";
+        } else if (detail.code === "pin_required") {
+          this.needPin = true; // номер известен: показываем поле PIN
+        } else if (detail.code === "invalid_pin") {
+          this.pinError = "Неверный код. Осталось попыток: " + detail.attempts_left;
+        } else if (response.status === 423 || detail.code === "pin_locked") {
+          this.pinError = "Слишком много неверных попыток. Подождите "
+            + (detail.minutes || 10) + " мин или попросите тренера сбросить код.";
+        } else if (response.status === 400) {
+          this.phoneError = "Проверьте номер — должно быть 11 цифр, начиная с 7";
+        } else if (response.status === 429) {
+          this.phoneError = "Слишком много попыток, подождите минуту";
+        } else {
+          this.phoneError = "Не получилось войти. Попробуйте ещё раз.";
+        }
+      } catch (e) {
+        this.phoneError = "Нет соединения. Проверьте интернет и попробуйте снова.";
+      } finally {
+        this.submitting = false;
+      }
+    },
+
+    applyMe(data) {
+      this.me = data;
+      this.events = data.events || emptyEvents;
+      this.needPin = false;
+      this.pin = "";
+    },
+
+    async logout() {
+      try { await postJSON("/api/auth/logout", {}); } catch (e) { /* игнорируем */ }
+      this.me = null;
+      this.events = emptyEvents;
+      this.phoneDisplay = "";
+      this.pin = "";
+      this.needPin = false;
+    },
+
+    memberParams(m) {
+      return [m.age ? m.age + " лет" : "", m.height_size, m.weight ? m.weight + " кг" : ""]
+        .filter(Boolean).join(" · ");
     },
   };
 }
@@ -70,6 +181,10 @@ function eventPage() {
     phoneDisplay: "",
     phoneError: "",
     phone: "",
+    needPin: false,
+    pin: "",
+    pinError: "",
+    newPin: "",
     me: null,
     members: [],
     newMembers: [],
@@ -173,27 +288,45 @@ function eventPage() {
         return;
       }
       this.phoneError = "";
+      if (this.needPin && !/^\d{4}$/.test(this.pin)) {
+        this.pinError = "Введите 4-значный код";
+        return;
+      }
+      this.pinError = "";
       this.submitting = true;
       try {
         const response = await postJSON(
           `/api/auth/phone?event=${encodeURIComponent(this.ev.slug)}`,
-          { phone: this.phoneDisplay, init_data: this.tg ? this.tg.initData : "" }
+          {
+            phone: this.phoneDisplay,
+            pin: this.needPin ? this.pin : "",
+            init_data: this.tg ? this.tg.initData : "",
+          }
         );
+        if (response.ok) {
+          const data = await response.json();
+          if (data.authenticated) {
+            if (data.is_new) this.newPin = data.pin_code; // показываем сразу (CA-002, FR-6)
+            this.useMe(data);
+            return;
+          }
+        }
+        const data = await response.json().catch(() => ({}));
+        const detail = data.detail || {};
         if (response.status === 400) {
           this.phoneError = "Проверьте номер — должно быть 11 цифр, начиная с 7";
-          return;
-        }
-        if (response.status === 429) {
+        } else if (detail.code === "pin_required") {
+          this.needPin = true; // номер уже записан: просим PIN (CA-002, FR-7)
+        } else if (detail.code === "invalid_pin") {
+          this.pinError = "Неверный код. Осталось попыток: " + detail.attempts_left;
+        } else if (response.status === 423 || detail.code === "pin_locked") {
+          this.pinError = "Слишком много неверных попыток. Подождите "
+            + (detail.minutes || 10) + " мин или попросите тренера сбросить код.";
+        } else if (response.status === 429) {
           this.phoneError = "Слишком много попыток, подождите минуту";
-          return;
-        }
-        if (!response.ok) {
+        } else {
           this.phoneError = "Не получилось войти. Попробуйте ещё раз.";
-          return;
         }
-        const data = await response.json();
-        if (data.authenticated) this.useMe(data);
-        else this.phoneError = "Не получилось войти. Попробуйте ещё раз.";
       } catch (e) {
         this.phoneError = "Нет соединения. Проверьте интернет и попробуйте снова.";
       } finally {
@@ -364,6 +497,29 @@ function ageFromBirthYear(value) {
 function yearOnly(value) {
   const match = /(\d{4})\s*$/.exec(value || "");
   return match ? match[1] : value || "";
+}
+
+/* ── Реестр «Участники клуба» (CA-002): живой поиск ─────────── */
+
+function familiesPage() {
+  const bootstrap = window.BOOTSTRAP || {};
+  return {
+    query: "",
+    deleting: null,
+    families: bootstrap.families || [],
+
+    filtered() {
+      const raw = this.query.trim().toLowerCase();
+      if (!raw) return this.families;
+      const digits = raw.replace(/\D/g, "");
+      return this.families.filter((f) => {
+        if (f.search && f.search.includes(raw)) return true;
+        // поиск по цифрам телефона («9991234567» или «1234567»)
+        if (digits && digits.length >= 3 && (f.phone_raw || "").includes(digits)) return true;
+        return false;
+      });
+    },
+  };
 }
 
 /* ── Админ-страница события: копирование и подтверждения ────── */

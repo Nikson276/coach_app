@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import secrets
 import time
 import urllib.parse
 from collections import defaultdict, deque
@@ -146,6 +147,37 @@ def clear_admin_cookie(response: Response) -> None:
 
 def check_admin_token(token: str, settings: Settings) -> bool:
     return hmac.compare_digest(str(token), settings.ADMIN_SECRET_TOKEN)
+
+
+# --- одноразовый показ нового PIN тренеру (CA-002, FR-11) ---
+
+_PIN_FLASH_TTL = 60.0
+_pin_flashes: dict[str, tuple[float, int, str]] = {}
+
+
+def put_pin_flash(account_id: int, pin: str) -> str:
+    """Кладёт новый PIN в память процесса и возвращает случайный одноразовый токен.
+
+    Токен кладётся в адрес страницы `/admin/families?pin_token=...`: он данных
+    не содержит (только ключ), поэтому в истории браузера и логах запросов
+    кода не видно. Подписанный itsdangerous-токен не подходит — тот не
+    шифрует, и PIN читался бы из него через base64. Воркер по проекту ровно
+    один, память процесса для MVP достаточна (как троттлинг).
+    """
+    token = secrets.token_urlsafe(16)
+    _pin_flashes[token] = (time.monotonic(), account_id, pin)
+    return token
+
+
+def pop_pin_flash(token: str) -> Optional[tuple[int, str]]:
+    """(account_id, pin) по токену или None (истёк, неизвестный или уже показан)."""
+    item = _pin_flashes.pop(token or "", None)
+    if item is None:
+        return None
+    created, account_id, pin = item
+    if time.monotonic() - created > _PIN_FLASH_TTL:
+        return None
+    return account_id, pin
 
 
 # --- Telegram initData ---

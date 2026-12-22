@@ -155,5 +155,16 @@
   .event-title { @apply font-medium; color: var(--link); }
   .phone-link { color: var(--link); }
 
+  /* ── Личный кабинет родителя на `/` (CA-002) ── */
+  .event-card { @apply flex flex-col gap-1.5; }
+  .event-card-title { @apply text-base font-semibold; }
+  .member-line { @apply m-0 flex flex-wrap items-baseline gap-x-2 text-sm; }
+  .pin-box { @apply mt-2 border-t pt-2 text-sm; border-color: var(--line); }
+  .pin-box summary { @apply cursor-pointer select-none font-medium; }
+  .pin-value { @apply mt-1 text-3xl font-bold tracking-[0.35em]; }
+  .archive-box { @apply text-sm; }
+  .archive-box summary { @apply cursor-pointer select-none font-medium; }
+  .pin-input { @apply w-28 tracking-[0.3em]; }
+
   .result-list { @apply my-2 list-disc pl-5 text-left; }
 }

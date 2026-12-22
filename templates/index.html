@@ -1,19 +1,122 @@
 {% extends "base.html" %}
-{% block title %}Запись на мероприятия{% endblock %}
+{% block title %}Мои заявки{% endblock %}
 {% block body %}
-<main class="page" x-data="tgEntryPage()">
-  <div class="card center">
-    <div class="emoji">🥋</div>
-    <h1 class="h1">Запись на мероприятия секции</h1>
-    <p class="muted">
-      Откройте ссылку из сообщения тренера — она ведёт прямо на событие
-      (турнир, сборы, заказ формы).
-    </p>
-    <p class="muted small">
-      Ссылку можно открыть в Telegram или в любом браузере.
-      Для повторной записи номер телефона запрашивается один раз.
-    </p>
-    <p class="field-error" x-cloak x-show="entryStatus" x-text="entryStatus"></p>
-  </div>
+<script>window.BOOTSTRAP = {{ bootstrap | safe }};</script>
+<main class="page" x-data="cabinetPage()" x-cloak>
+
+  {# ── Кабинет семьи (CA-002, FR-3/FR-4/FR-13) ─────────────────── #}
+  <template x-if="me">
+    <section class="stack">
+      <div class="card">
+        <div class="row-between">
+          <h1 class="h1">Мои заявки</h1>
+          <button type="button" class="btn-link" @click="logout()">выйти</button>
+        </div>
+        <p class="muted small" x-text="me.phone"></p>
+        <details class="pin-box">
+          <summary>Показать PIN для входа с другого устройства</summary>
+          <p class="muted small">Введите его вместе с номером телефона на новом устройстве.
+            Если забыли — код восстановит тренер.</p>
+          <div class="pin-value" x-text="me.pin_code"></div>
+        </details>
+      </div>
+
+      <div class="card center" x-show="!events.active.length && !events.completed.length" x-cloak>
+        <p class="muted">
+          У вас пока нет активных записей. Перейдите по ссылке на мероприятие
+          из чата группы, чтобы записаться.
+        </p>
+      </div>
+
+      {# актуальные события: кликабельные карточки (FR-5) #}
+      <template x-for="card in events.active" :key="card.slug">
+        <a class="card event-card" :href="'/e/' + card.slug">
+          <div class="row-between">
+            <span class="event-card-title" x-text="card.title"></span>
+            <span class="badge" x-show="!card.is_active" x-cloak>Запись закрыта</span>
+          </div>
+          <p class="muted small" x-show="card.event_date" x-text="'📅 ' + card.event_date"></p>
+          <p class="muted small" x-show="card.location" x-text="'📍 ' + card.location"></p>
+          <template x-for="m in card.members" :key="m.full_name">
+            <p class="member-line">
+              <span x-text="m.full_name"></span>
+              <span class="muted" x-show="memberParams(m)" x-text="memberParams(m)"></span>
+            </p>
+          </template>
+        </a>
+      </template>
+
+      {# завершённые — спойлером, без ссылок (FR-4) #}
+      <details class="archive-box card" x-show="events.completed.length" x-cloak>
+        <summary>Завершённые (<span x-text="events.completed.length"></span>)</summary>
+        <div class="stack-s" style="margin-top: 0.75rem;">
+          <template x-for="card in events.completed" :key="card.slug">
+            <div class="event-card">
+              <span class="event-card-title" x-text="card.title"></span>
+              <p class="muted small" x-show="card.event_date" x-text="'📅 ' + card.event_date"></p>
+              <template x-for="m in card.members" :key="m.full_name">
+                <p class="member-line">
+                  <span x-text="m.full_name"></span>
+                  <span class="muted" x-show="memberParams(m)" x-text="memberParams(m)"></span>
+                </p>
+              </template>
+            </div>
+          </template>
+        </div>
+      </details>
+    </section>
+  </template>
+
+  {# ── Заглушка + вход по телефону и PIN (FR-1/FR-14) ──────────── #}
+  <template x-if="!me">
+    <section class="stack">
+      <div class="card center">
+        <div class="emoji">🥋</div>
+        <h1 class="h1">Запись на мероприятия секции</h1>
+        <p class="muted">
+          Откройте ссылку из сообщения тренера — она ведёт прямо на событие
+          (турнир, сборы, заказ формы).
+        </p>
+        <p class="muted small">
+          Ссылку можно открыть в Telegram или в любом браузере.
+          Записанные мероприятия видны здесь после входа.
+        </p>
+        <p class="field-error" x-cloak x-show="entryStatus" x-text="entryStatus"></p>
+      </div>
+
+      <div class="card">
+        <h2 class="h2">Мои заявки</h2>
+        <p class="muted small" x-show="!needPin">
+          Введите номер телефона, под которым записывались.
+        </p>
+        <p class="muted small" x-show="needPin" x-cloak>
+          Номер известен — введите код доступа, выданный при первой записи.
+        </p>
+        <div class="field">
+          <label class="label">Номер телефона</label>
+          <input
+            type="tel" inputmode="tel" autocomplete="tel"
+            class="input phone-input" placeholder="+7 (___) ___-__-__"
+            x-model="phoneDisplay" @input="formatPhone()" @keydown.enter="submitLogin()"
+          >
+          <p class="field-error" x-show="phoneError" x-text="phoneError" x-cloak></p>
+        </div>
+        <div class="field" x-show="needPin" x-cloak>
+          <label class="label">Код доступа (PIN)</label>
+          <input
+            type="text" inputmode="numeric" maxlength="4"
+            class="input pin-input" placeholder="0000"
+            x-model="pin" @keydown.enter="submitLogin()"
+          >
+          <p class="muted small">Забыли код — его восстановит тренер.</p>
+          <p class="field-error" x-show="pinError" x-text="pinError" x-cloak></p>
+        </div>
+        <button class="btn btn-primary" @click="submitLogin()" :disabled="submitting">
+          <span x-show="!submitting" x-text="needPin ? 'Войти' : 'Войти по номеру телефона'"></span>
+          <span x-show="submitting" x-cloak>Подождите…</span>
+        </button>
+      </div>
+    </section>
+  </template>
 </main>
 {% endblock %}

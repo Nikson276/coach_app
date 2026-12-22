@@ -107,6 +107,9 @@ def test_phone_login_creates_account(client):
     assert data["authenticated"] is True
     assert data["phone"] == "+7 (999) 123-45-67"
     assert data["members"] == []
+    # новая семья: выдан PIN (CA-002, FR-6)
+    assert data["is_new"] is True
+    assert len(data["pin_code"]) == 4 and data["pin_code"].isdigit()
     # cookie установлена
     assert "coach_session" in response.cookies
 
@@ -143,16 +146,26 @@ def test_telegram_auth_invalid_signature(client):
 
 
 def test_binding_phone_exists_without_telegram(client):
-    """Случай 1: семья с телефоном без Telegram — привязка при вводе номера из Mini App."""
-    # сначала семья создана без Telegram (зашли по ссылке из ВК)
-    client.post("/api/auth/phone", json={"phone": "89991234567", "init_data": ""})
+    """Случай 1: семья с телефоном без Telegram — привязка при входе из Mini App по PIN (FR-8)."""
+    from tests.helpers import register_family
+
+    # семья создана без Telegram (зашли по ссылке из ВК)
+    pin = register_family(client, phone="89991234567")
+    client.post("/api/auth/logout", json={})
     # Telegram ещё не авторизует автоматически
     response = client.post("/api/auth/telegram", json={"init_data": make_init_data(user_id=777)})
     assert response.json()["need_phone"] is True
-    # родитель вводит номер уже из Mini App -> telegram_id привязывается
+    # существующий номер без PIN не входит
     response = client.post(
         "/api/auth/phone",
-        json={"phone": "89991234567", "init_data": make_init_data(user_id=777)},
+        json={"phone": "89991234567", "pin": "", "init_data": make_init_data(user_id=777)},
+    )
+    assert response.status_code == 401
+    assert response.json()["detail"]["code"] == "pin_required"
+    # верный PIN из Mini App привязывает telegram_id
+    response = client.post(
+        "/api/auth/phone",
+        json={"phone": "89991234567", "pin": pin, "init_data": make_init_data(user_id=777)},
     )
     assert response.status_code == 200
     # теперь вход по initData автоматический
@@ -165,13 +178,22 @@ def test_binding_phone_exists_without_telegram(client):
 
 def test_binding_phone_with_other_telegram_not_rebound(client):
     """Случай 3: телефон уже привязан к другому Telegram — не перепривязываем."""
-    client.post(
-        "/api/auth/phone", json={"phone": "89991234567", "init_data": make_init_data(user_id=111)}
-    )
-    # другой Telegram-пользователь вводит тот же номер: входит по сессии, привязка не меняется
+    from tests.helpers import register_family
+
+    pin = register_family(client, phone="89991234567")
+    client.post("/api/auth/logout", json={})
+    # владелец привязывает свой Telegram по PIN
     response = client.post(
         "/api/auth/phone",
-        json={"phone": "89991234567", "init_data": make_init_data(user_id=222)},
+        json={"phone": "89991234567", "pin": pin, "init_data": make_init_data(user_id=111)},
+    )
+    assert response.status_code == 200
+    client.post("/api/auth/logout", json={})
+    # другой Telegram-пользователь вводит тот же номер с PIN: входит по сессии,
+    # привязка не меняется
+    response = client.post(
+        "/api/auth/phone",
+        json={"phone": "89991234567", "pin": pin, "init_data": make_init_data(user_id=222)},
     )
     assert response.status_code == 200
     # привязка осталась у первого: он по-прежнему авторизуется автоматически
@@ -187,3 +209,114 @@ def test_binding_phone_with_other_telegram_not_rebound(client):
         json={"init_data": make_init_data(user_id=222)},
     )
     assert response3.json()["need_phone"] is True
+
+
+# --- PIN входа (CA-002, FR-6/FR-7/FR-14) ---
+
+
+def test_registration_returns_pin_and_is_new(client):
+    from tests.helpers import register_family
+
+    pin = register_family(client, phone="89991234567")
+    assert len(pin) == 4 and pin.isdigit()
+
+
+def test_existing_phone_requires_pin(client):
+    from tests.helpers import register_family
+
+    register_family(client, phone="89991234567")
+    client.post("/api/auth/logout", json={})
+    response = client.post("/api/auth/phone", json={"phone": "89991234567", "init_data": ""})
+    assert response.status_code == 401
+    assert response.json()["detail"]["code"] == "pin_required"
+
+
+def test_wrong_pin_reports_attempts_left(client):
+    from tests.helpers import register_family
+
+    register_family(client, phone="89991234567")
+    client.post("/api/auth/logout", json={})
+    response = client.post(
+        "/api/auth/phone", json={"phone": "89991234567", "pin": "9999", "init_data": ""}
+    )
+    assert response.status_code == 401
+    assert response.json()["detail"]["code"] == "invalid_pin"
+    assert response.json()["detail"]["attempts_left"] == 4
+
+
+def test_pin_lock_after_five_attempts(client):
+    """5 промахов -> блокировка на 10 минут; верный PIN во время блокировки не входит."""
+    from tests.helpers import register_family
+
+    pin = register_family(client, phone="89991234567")
+    client.post("/api/auth/logout", json={})
+    wrong = "9999" if pin != "9999" else "9998"
+    for attempt in range(4):
+        response = client.post(
+            "/api/auth/phone", json={"phone": "89991234567", "pin": wrong, "init_data": ""}
+        )
+        assert response.status_code == 401
+        assert response.json()["detail"]["attempts_left"] == 4 - attempt
+    # пятый промах включает блокировку
+    response = client.post(
+        "/api/auth/phone", json={"phone": "89991234567", "pin": wrong, "init_data": ""}
+    )
+    assert response.status_code == 423
+    assert response.json()["detail"]["code"] == "pin_locked"
+    # и верный PIN во время блокировки не принимается
+    response = client.post(
+        "/api/auth/phone", json={"phone": "89991234567", "pin": pin, "init_data": ""}
+    )
+    assert response.status_code == 423
+
+
+def test_successful_login_resets_attempts(client):
+    from tests.helpers import register_family
+
+    pin = register_family(client, phone="89991234567")
+    client.post("/api/auth/logout", json={})
+    wrong = "9999" if pin != "9999" else "9998"
+    for _ in range(3):
+        client.post("/api/auth/phone", json={"phone": "89991234567", "pin": wrong, "init_data": ""})
+    response = client.post(
+        "/api/auth/phone", json={"phone": "89991234567", "pin": pin, "init_data": ""}
+    )
+    assert response.status_code == 200
+    # счётчик обнулён: снова 5 попыток, а не 2
+    client.post("/api/auth/logout", json={})
+    response = client.post(
+        "/api/auth/phone", json={"phone": "89991234567", "pin": wrong, "init_data": ""}
+    )
+    assert response.json()["detail"]["attempts_left"] == 4
+
+
+def test_login_only_does_not_create_account(client):
+    """FR-14: на `/` неизвестный номер получает отказ, семья не создаётся."""
+    payload = {"phone": "89990001112", "pin": "", "login_only": True}
+    response = client.post("/api/auth/phone", json=payload)
+    assert response.status_code == 404
+    assert response.json()["detail"] == "account_not_found"
+    # и после «входа» номер по-прежнему свободен: регистрация создаёт новую семью
+    response = client.post("/api/auth/phone", json={"phone": "89990001112", "init_data": ""})
+    assert response.json()["is_new"] is True
+
+
+def test_generate_pin_format_and_zero_padding():
+    import re
+
+    from services.accounts import generate_pin
+
+    for _ in range(200):
+        assert re.fullmatch(r"\d{4}", generate_pin())
+
+
+def test_pin_flash_token_one_time():
+    """Одноразовый токен плашки: данных не содержит, второй раз не отдаётся."""
+    from auth import pop_pin_flash, put_pin_flash
+
+    token = put_pin_flash(1, "1234")
+    assert "1234" not in token
+    assert pop_pin_flash(token) == (1, "1234")
+    assert pop_pin_flash(token) is None
+    assert pop_pin_flash("garbage") is None
+    assert pop_pin_flash("") is None

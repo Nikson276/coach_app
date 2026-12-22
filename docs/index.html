@@ -33,7 +33,6 @@
           "erd",
           "excalidraw",
           "graphviz",
-          "mermaid",
           "nomnoml",
           "nwdiag",
           "packetdiag",
@@ -53,8 +52,25 @@
         // default
         serverPath: "//kroki.io/",
       },
+      // ```mermaid рисуется на github.com сам, а здесь — плагином ниже
+      // (mermaid убран из kroki: для него внешний сервер не нужен)
+      plugins: [
+        function (hook) {
+          hook.doneEach(function () {
+            if (!window.mermaid) return;
+            try {
+              window.mermaid.initialize({ startOnLoad: false });
+              window.mermaid.run({ querySelector: 'pre code.language-mermaid' });
+            } catch (e) {
+              console.warn('mermaid:', e);
+            }
+          });
+        },
+      ],
     }
   </script>
+  <!-- Diagram renderer first, so it is ready when docsify fires doneEach -->
+  <script src="//cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
   <!-- Docsify resource -->
   <script src="//cdn.jsdelivr.net/npm/docsify@5"></script>
   <script src="//unpkg.com/docsify-kroki"></script>
