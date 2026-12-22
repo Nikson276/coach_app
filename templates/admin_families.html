@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Участники клуба{% endblock %}
+{% block body %}
+<script>window.BOOTSTRAP = { families: {{ families_json | safe }} };</script>
+<main class="page page-narrow" x-data="familiesPage()">
+  {% if pin_flash %}
+  <div class="flash" role="status">{{ pin_flash }}</div>
+  {% endif %}
+  {% if msg %}
+  <div class="flash" role="status">{{ msg }}</div>
+  {% endif %}
+
+  <p><a class="btn-link" href="/admin">← К событиям</a></p>
+
+  <section class="card">
+    <div class="row-between">
+      <h1 class="h1">Участники клуба</h1>
+    </div>
+    <p class="muted small">
+      Семей: {{ families_count }} · участников: {{ members_total }}
+    </p>
+    <input
+      class="input" type="search" placeholder="Поиск: фамилия участника или телефон"
+      x-model="query"
+    >
+  </section>
+
+  <div class="card center" x-show="!filtered().length" x-cloak>
+    <p class="muted" x-text="families.length ? 'Никого не найдено.' : 'Пока нет зарегистрированных семей.'"></p>
+  </div>
+
+  <template x-for="f in filtered()" :key="f.id">
+    <section class="card">
+      <div class="row-between">
+        <span class="event-card-title" x-text="f.phone"></span>
+        <span class="badge badge-ok" x-show="f.telegram" x-cloak>Telegram</span>
+      </div>
+
+      <div x-show="f.members.length">
+        <template x-for="m in f.members" :key="m.name">
+          <p class="member-line">
+            <span x-text="m.name"></span>
+            <span class="muted" x-show="m.year" x-text="m.year + ' г. р.'"></span>
+          </p>
+        </template>
+      </div>
+      <p class="muted small" x-show="!f.members.length" x-cloak>Участников нет</p>
+
+      <div class="stack-s">
+        <form method="post" :action="'/admin/families/' + f.id + '/reset-pin'">
+          <button class="btn btn-secondary" type="submit">Сбросить PIN</button>
+        </form>
+        <template x-if="!f.has_registrations">
+          <div>
+            <button type="button" class="btn btn-danger" @click="deleting = (deleting === f.id ? null : f.id)">
+              Удалить семью
+            </button>
+            <div class="confirm-row" x-show="deleting === f.id" x-cloak>
+              <span class="muted small">Семья без заявок: участники будут удалены. Восстановить нельзя.</span>
+              <form method="post" :action="'/admin/families/' + f.id + '/delete'">
+                <button class="btn btn-danger" type="submit">Да, удалить</button>
+              </form>
+              <button type="button" class="btn btn-secondary" @click="deleting = null">Отмена</button>
+            </div>
+          </div>
+        </template>
+      </div>
+    </section>
+  </template>
+</main>
+{% endblock %}

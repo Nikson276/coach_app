@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import secrets
 from pathlib import Path
 from typing import AsyncIterator
 
@@ -79,6 +80,28 @@ def _migrate_sqlite(sync_conn) -> None:
         if column not in registration_cols:
             sync_conn.exec_driver_sql(
                 f"ALTER TABLE registrations ADD COLUMN {column} VARCHAR(100)"
+            )
+    account_cols = {column["name"] for column in inspector.get_columns("accounts")}
+    pin_added = False
+    if "pin_code" not in account_cols:  # CA-002
+        sync_conn.exec_driver_sql("ALTER TABLE accounts ADD COLUMN pin_code VARCHAR(4)")
+        pin_added = True
+    if "pin_failed_attempts" not in account_cols:
+        sync_conn.exec_driver_sql(
+            "ALTER TABLE accounts ADD COLUMN pin_failed_attempts INTEGER NOT NULL DEFAULT 0"
+        )
+    if "pin_locked_until" not in account_cols:
+        sync_conn.exec_driver_sql("ALTER TABLE accounts ADD COLUMN pin_locked_until DATETIME")
+    if pin_added:
+        # существующие семьи получили PIN, который никто не показывал: родитель
+        # увидит его в кабинете на `/` (согласовано в CA-002, FR-13)
+        rows = sync_conn.exec_driver_sql(
+            "SELECT id FROM accounts WHERE pin_code IS NULL"
+        ).fetchall()
+        for (account_id,) in rows:
+            pin = f"{secrets.randbelow(10000):04d}"
+            sync_conn.exec_driver_sql(
+                "UPDATE accounts SET pin_code = ? WHERE id = ?", (pin, account_id)
             )
 
 

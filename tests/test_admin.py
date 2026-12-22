@@ -327,3 +327,72 @@ def test_send_to_bot_disabled(client):
         "BOT_MODE%3Doff" in response.headers["location"]
         or "BOT_MODE" in response.headers["location"]
     )
+
+
+# --- Реестр «Участники клуба» (CA-002) ---
+
+
+def test_families_requires_admin(client):
+    response = client.get("/admin/families", follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/admin"
+
+
+def test_families_lists_accounts_and_counts(admin_client):
+    login_family(admin_client)
+    page = admin_client.get("/admin/families")
+    assert page.status_code == 200
+    assert "Семей: 1 · участников: 0" in page.text
+    assert "+7 (999) 123-45-67" in page.text
+    # кнопка на главной админке ведёт в реестр
+    assert "Участники клуба" in admin_client.get("/admin").text
+
+
+def test_reset_pin_shows_flash_once(admin_client):
+    """FR-11: PIN виден по токену один раз, в адресе самого кода нет."""
+    login_family(admin_client)  # свежая база: account id=1
+    response = admin_client.post("/admin/families/1/reset-pin", follow_redirects=False)
+    assert response.status_code == 303
+    location = response.headers["location"]
+    assert location.startswith("/admin/families?pin_token=")
+    assert "pin_code" not in location
+    page = admin_client.get(location)
+    assert "Новый PIN для номера +7 (999) 123-45-67" in page.text
+    # одноразовость: повторное открытие той же ссылки код уже не показывает
+    page_again = admin_client.get(location)
+    assert "Новый PIN для номера" not in page_again.text
+
+
+def test_reset_pin_unknown_family(admin_client):
+    response = admin_client.post("/admin/families/999/reset-pin", follow_redirects=False)
+    assert response.status_code == 303
+    assert "msg=" in response.headers["location"]
+
+
+def test_delete_empty_family(admin_client):
+    """FR-15: семью без заявок можно удалить."""
+    login_family(admin_client)
+    response = admin_client.post("/admin/families/1/delete", follow_redirects=False)
+    assert response.status_code == 303
+    page = admin_client.get("/admin/families")
+    assert "Семей: 0" in page.text
+
+
+def test_delete_family_with_registrations_rejected(admin_client):
+    create_event(admin_client, "Турнир", slug="fam-del")
+    login_family(admin_client)
+    response = admin_client.post(
+        "/api/events/fam-del/registrations", json={"members": [{"full_name": "Ребёнок"}]}
+    )
+    assert response.status_code == 200
+    response = admin_client.post("/admin/families/1/delete", follow_redirects=False)
+    assert response.status_code == 303
+    assert "msg=" in response.headers["location"]
+    page = admin_client.get("/admin/families")
+    assert "Семей: 1" in page.text
+
+
+def test_delete_unknown_family(admin_client):
+    response = admin_client.post("/admin/families/999/delete", follow_redirects=False)
+    assert response.status_code == 303
+    assert "msg=" in response.headers["location"]

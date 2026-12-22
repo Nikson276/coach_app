@@ -21,6 +21,7 @@ from auth import (
 )
 from config import Settings
 from database import get_session
+from models import Account
 from routers.pages import family_me
 from schemas import (
     AdminTelegramLoginIn,
@@ -46,6 +47,7 @@ async def _me_response(
     session: AsyncSession,
     event_slug: Optional[str],
     account_id: Optional[int] = None,
+    include_events: bool = False,
 ):
     from sqlalchemy import select
 
@@ -57,7 +59,9 @@ async def _me_response(
         event = result.scalar_one_or_none()
         if event is None:
             raise HTTPException(status_code=404, detail="event_not_found")
-    return await family_me(request, session, event, account_id=account_id)
+    return await family_me(
+        request, session, event, account_id=account_id, include_events=include_events
+    )
 
 
 def _source_from_request(request: Request) -> str:
@@ -88,7 +92,11 @@ async def auth_telegram(
 
     set_family_cookie(response, account.id, settings, source="telegram")
     me = await _me_response(
-        request, session, request.query_params.get("event"), account_id=account.id
+        request,
+        session,
+        request.query_params.get("event"),
+        account_id=account.id,
+        include_events=request.query_params.get("event") is None,
     )
     return {"authenticated": True, **me}
 
@@ -100,7 +108,14 @@ async def auth_phone(
     response: Response,
     session: AsyncSession = Depends(get_session),
 ):
-    """Вход/регистрация семьи по номеру телефона. SMS нет (MVP): номер = ключ семьи."""
+    """Вход/регистрация семьи по номеру телефона (SMS нет, MVP).
+
+    Новый номер создаёт семью и в ответе отдаёт одноразовый pin_code
+    (на `/` новых номеров нет — 404, см. login_only). Существующий номер
+    требует 4-значный PIN (CA-002): 401 pin_required / invalid_pin,
+    423 pin_locked. Telegram, уже привязанный к этому аккаунту, и браузер
+    с его же cookie входят без PIN.
+    """
     settings: Settings = request.app.state.settings
     if throttle(client_ip(request), "phone"):
         raise HTTPException(status_code=429, detail="too_many_attempts")
@@ -109,28 +124,69 @@ async def auth_phone(
     if phone is None:
         raise HTTPException(status_code=400, detail="invalid_phone")
 
+    pin = (payload.pin or "").strip()
+    if pin and (not pin.isdigit() or len(pin) != 4):
+        raise HTTPException(status_code=400, detail="invalid_pin")
+
     init_data = payload.init_data or request.headers.get("x-tg-init-data", "")
     tg_data = validate_init_data(init_data, settings.BOT_TOKEN, settings.INIT_DATA_MAX_AGE)
     telegram_id: Optional[int] = tg_data["user"]["id"] if tg_data and tg_data.get("user") else None
 
+    event_slug = request.query_params.get("event")
+    # кабинет на `/` рендерится из ответа без перезагрузки — без ?event= нужен список событий
+    include_events = event_slug is None
+
+    async def success_response(account: Account, source: str, is_new: bool):
+        set_family_cookie(response, account.id, settings, source=source)
+        me = await _me_response(
+            request, session, event_slug, account_id=account.id, include_events=include_events
+        )
+        return {"authenticated": True, "is_new": is_new, "pin_code": account.pin_code, **me}
+
     account = await accounts_service.find_by_phone(session, phone)
     if account is None:
+        if payload.login_only:
+            # FR-14: на `/` семью не создаём — только через /e/{slug}
+            raise HTTPException(status_code=404, detail="account_not_found")
         # телефон новый: если Telegram уже привязан к другой семье — переносим на новую
         if telegram_id is not None:
             other = await accounts_service.find_by_telegram_id(session, telegram_id)
             if other is not None:
                 other.telegram_id = None
         account = await accounts_service.create_account(session, phone, telegram_id)
-    elif telegram_id is not None:
-        await accounts_service.bind_telegram(session, account, telegram_id)
+        await session.commit()
+        return await success_response(
+            account, "telegram" if telegram_id is not None else "web", is_new=True
+        )
 
-    await session.commit()
+    # --- существующий номер ---
     source = "telegram" if telegram_id is not None else "web"
-    set_family_cookie(response, account.id, settings, source=source)
-    me = await _me_response(
-        request, session, request.query_params.get("event"), account_id=account.id
-    )
-    return {"authenticated": True, **me}
+
+    # подписанный Telegram-владелец этого аккаунта входит без PIN
+    if telegram_id is not None and account.telegram_id == telegram_id:
+        return await success_response(account, source, is_new=False)
+
+    # cookie этого же аккаунта (повторный визит того же браузера) — PIN не нужен
+    cookie_account_id, _ = read_family_session(request, settings)
+    if cookie_account_id == account.id:
+        if telegram_id is not None:
+            await accounts_service.bind_telegram(session, account, telegram_id)
+            await session.commit()
+        return await success_response(account, source, is_new=False)
+
+    status, info = accounts_service.verify_pin(account, pin)
+    await session.commit()  # фиксируем и счётчик промахов, и сброс при успехе
+    if status == "locked":
+        raise HTTPException(status_code=423, detail={"code": "pin_locked", **info})
+    if status == "required":
+        raise HTTPException(status_code=401, detail={"code": "pin_required"})
+    if status == "wrong":
+        raise HTTPException(status_code=401, detail={"code": "invalid_pin", **info})
+
+    if telegram_id is not None:  # FR-8: вход из Mini App привязывает telegram_id
+        await accounts_service.bind_telegram(session, account, telegram_id)
+        await session.commit()
+    return await success_response(account, source, is_new=False)
 
 
 @router.get("/me")
@@ -141,7 +197,8 @@ async def me(
     account_id = read_family_account_id(request, settings)
     if account_id is None:
         raise HTTPException(status_code=401, detail="not_authenticated")
-    data = await _me_response(request, session, event)
+    # без ?event= отдаём и события семьи (кабинет на `/`)
+    data = await _me_response(request, session, event, include_events=event is None)
     return {"authenticated": True, **data}
 
 
@@ -238,12 +295,18 @@ async def admin_telegram_login(payload: AdminTelegramLoginIn, request: Request, 
 
 
 @router.post("/tg-entry")
-async def tg_entry(payload: TgEntryIn, request: Request, response: Response):
+async def tg_entry(
+    payload: TgEntryIn,
+    request: Request,
+    response: Response,
+    session: AsyncSession = Depends(get_session),
+):
     """Автомаршрут с лендинга `/` внутри Mini App (вызывает JS лендинга).
 
     initData приходит в URL-фрагменте и на сервер сам не попадает, поэтому
     личность проверяем здесь: ссылка со startapp ведёт на событие, тренер
-    попадает в админку (ставим admin-cookie), остальные остаются на заглушке.
+    попадает в админку, привязанная семья авторизуется (cookie), остальные
+    остаются на заглушке с формой входа.
     """
     settings: Settings = request.app.state.settings
     data, reason = validate_init_data_detailed(
@@ -268,5 +331,13 @@ async def tg_entry(payload: TgEntryIn, request: Request, response: Response):
         logger.info("tg-entry: user %s (админ) -> /admin", user_id)
         set_admin_cookie(response, settings)
         return {"redirect": "/admin"}
+    # FR-2: привязанный Telegram авторизуем сразу — кабинет отрисуется после reload
+    from services import accounts as accounts_service
+
+    account = await accounts_service.find_by_telegram_id(session, user_id)
+    if account is not None:
+        set_family_cookie(response, account.id, settings, source="telegram")
+        logger.info("tg-entry: user %s -> кабинет (family %s)", user_id, account.id)
+        return {"redirect": None, "authenticated": True}
     logger.info("tg-entry: user %s -> остаётся на заглушке", user_id)
     return {"redirect": None}

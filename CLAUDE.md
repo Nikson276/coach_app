@@ -1,6 +1,6 @@
 # coach_app — контекст для Claude
 
-MVP записи на мероприятия секции карате. Родитель заходит по **одной ссылке** из
+Приложение управления записями на мероприятия секции карате. Родитель заходит по **одной ссылке** из
 Telegram (Mini App), ВК или Max и записывает своих спортсменов; тренер видит единый
 список, защищённый от дублей. Стек: FastAPI + aiogram 3 + async SQLite + Jinja2 +
 Alpine, без Node в проде (собранный `app.css` лежит в репозитории).
@@ -19,8 +19,8 @@ Alpine, без Node в проде (собранный `app.css` лежит в р
 
 - `main.py` — фабрика приложения, lifespan (бот polling/webhook), мидлварь кэш-заголовков
 - `config.py` — Settings из `.env`; `database.py` — движок, прагмы SQLite, `init_db` + лёгкие миграции (`_migrate_sqlite`: ALTER TABLE при старте)
-- `models.py` — Account (семья, ключ = телефон), Member (участник), Event (+`status`: active/completed/deleted, флаг `is_active` = приём заявок), Registration (снапшот данных заявки)
-- `routers/pages.py` — публичные страницы `/`, `/e/{slug}`; `routers/api.py` — JSON API родителя и вход тренера из Mini App; `routers/admin.py` — кабинет тренера (события, архив, удаление, экспорт)
+- `models.py` — Account (семья, ключ = телефон, PIN входа), Member (участник), Event (+`status`: active/completed/deleted, флаг `is_active` = приём заявок), Registration (снапшот данных заявки)
+- `routers/pages.py` — кабинет родителя `/` и страница события `/e/{slug}`; `routers/api.py` — JSON API родителя и вход тренера из Mini App; `routers/admin.py` — кабинет тренера (события, архив, удаление, реестр семей `/admin/families`, экспорт)
 - `services/` — бизнес-логика: `registrations` (upsert заявок), `exports` (xlsx + список для чата), `events` (slug, посты), `google_drive`, `accounts`
 - `templates/` + `static/js/app.js` — Jinja2 + Alpine; данные страницы передаются через `window.BOOTSTRAP` (JSON в `<script>`)
 - `bot.py` — aiogram: пост события ботом тренеру в личку (дальше пересылает в чат группы)

@@ -12,6 +12,7 @@ from sqlalchemy.orm import selectinload
 from auth import format_phone, read_family_account_id
 from config import Settings
 from models import Account, Event, Member, Registration
+from services import registrations as registrations_service
 
 router = APIRouter()
 templates = Jinja2Templates(directory="templates")
@@ -40,12 +41,18 @@ def event_public_dict(event: Event) -> dict:
 
 
 async def family_me(
-    request: Request, session, event: Optional[Event], account_id: Optional[int] = None
+    request: Request,
+    session,
+    event: Optional[Event],
+    account_id: Optional[int] = None,
+    include_events: bool = False,
 ) -> Optional[dict]:
     """Данные своей семьи для bootstrap: профили + заявки на это событие.
 
     account_id можно передать явно (только что вошедший пользователь —
-    cookie на request ещё не виден).
+    cookie на request ещё не виден). include_events добавляет события
+    семьи для кабинета на `/` (FR-3/FR-4). PIN отдаётся всегда: это данные
+    самого пользователя, страницы с cookie не кэшируются.
     """
     settings: Settings = request.app.state.settings
     if account_id is None:
@@ -96,7 +103,19 @@ async def family_me(
                 ),
             }
         )
-    return {"phone": format_phone(account.phone), "members": members}
+    data = {
+        "phone": format_phone(account.phone),
+        "pin_code": account.pin_code or "",
+        "members": members,
+    }
+    if include_events:
+        cards = await registrations_service.family_cabinet_events(session, account)
+        # два блока кабинета (FR-4): актуальные и завершённые; deleted исключён выше
+        data["events"] = {
+            "active": [card for card in cards if card["status"] == "active"],
+            "completed": [card for card in cards if card["status"] == "completed"],
+        }
+    return data
 
 
 def bootstrap_json(payload: dict) -> str:
@@ -108,19 +127,31 @@ def bootstrap_json(payload: dict) -> str:
 
 @router.get("/")
 async def index(request: Request):
-    """Лендинг. Прямая ссылка Mini App открывает / с tgWebAppStartParam —
-    сразу переходим на страницу события."""
+    """Лендинг и кабинет родителя (CA-002). Прямая ссылка Mini App открывает /
+    с tgWebAppStartParam — сразу переходим на страницу события."""
     start_param = request.query_params.get("tgWebAppStartParam") or request.query_params.get(
         "startapp"
     )
     if start_param:
         return RedirectResponse(f"/e/{start_param}", status_code=302)
+    # кабинет по cookie: данные семьи и её событий рендерим сразу (FR-3, FR-13)
+    settings: Settings = request.app.state.settings
+    me = None
+    account_id = read_family_account_id(request, settings)
+    if account_id is not None:
+        sessionmaker = request.app.state.sessionmaker
+        async with sessionmaker() as session:
+            account = await session.get(Account, account_id)
+            if account is not None:
+                me = await family_me(
+                    request, session, None, account_id=account.id, include_events=True
+                )
     response = templates.TemplateResponse(
         request,
         "index.html",
-        {"bootstrap": bootstrap_json({"event": None, "me": None})},
+        {"bootstrap": bootstrap_json({"me": me})},
     )
-    # лендинг — точка маршрутизации Mini App: webview не должен тащить старую версию
+    # лендинг — точка маршрутизации Mini App и персональные данные: не кэшируем
     response.headers["Cache-Control"] = "no-store"
     return response
 

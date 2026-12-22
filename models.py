@@ -10,6 +10,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -37,6 +38,13 @@ class Account(Base):
     telegram_id: Mapped[Optional[int]] = mapped_column(
         BigInteger, unique=True, index=True, nullable=True
     )
+    # PIN входа с нового устройства (CA-002): 4 цифры строкой («0042»), выдаётся
+    # при создании семьи и показывается в кабинете; восстановление — через тренера
+    pin_code: Mapped[Optional[str]] = mapped_column(String(4), nullable=True)
+    pin_failed_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    pin_locked_until: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     members: Mapped[list["Member"]] = relationship(

@@ -50,7 +50,7 @@ flowchart TD
 
 | Мессенджер | Как открывается |
 |---|---|
-| Telegram | бот присылает пост в **личку** с кнопкой «Открыть» — запись открывается прямо в Telegram (Mini App) |
+| Telegram | бот присылает пост в **личку** с кнопкой «Открыть» — запись открывается прямо в Telegram (Mini App); кнопка «Мои заявки» под `/start` ведёт в личный кабинет |
 | ВК | тренер вставляет текст со ссылкой в пост группы — запись открывается в браузере |
 | Max | то же самое: текст + ссылка в посте чата — открывается в браузере |
 
@@ -65,26 +65,7 @@ flowchart TD
 - Родитель может **изменить или удалить** заявку по той же ссылке, пока приём
   открыт — без лишних сообщений тренеру.
 
-<!-- GitHub рендерит блок ```mermaid выше сам, а этот <script> вырезает при показе.
-     На GitHub Pages (Jekyll) наоборот: блок остаётся кодом, и диаграмму рисует
-     mermaid.js ниже. Один и тот же файл работает в обоих местах. -->
-<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
-<script>
-  (function () {
-    var blocks = document.querySelectorAll('[class*="language-mermaid"]');
-    if (!blocks.length || !window.mermaid) return;
-    blocks.forEach(function (block) {
-      var code = block.tagName === 'CODE' ? block : (block.querySelector('code') || block);
-      var holder = document.createElement('pre');
-      holder.className = 'mermaid';
-      holder.textContent = code.textContent;
-      (block.closest('pre') || block).replaceWith(holder);
-    });
-    mermaid.initialize({ startOnLoad: false });
-    mermaid.run({ querySelector: '.mermaid' });
-  })();
-</script>
-
-<!-- Показ тренеру: достаточно открыть этот файл на GitHub — диаграмма отрисуется.
-     Позже можно включить Pages: Settings → Pages → Source «Deploy from a branch»
-     → папка /docs — файл станет доступен как страница /scheme -->
+<!-- Блок ```mermaid: github.com рисует его сам; на docsify-сайте (GitHub Pages)
+     диаграмму рисует плагин в index.html (mermaid.js, локально в браузере,
+     без внешних серверов). Скрипты внутри .md под docsify не исполняются —
+     держать отрисовку здесь нельзя. -->

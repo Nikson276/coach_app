@@ -14,6 +14,10 @@ class TelegramAuthIn(BaseModel):
 class PhoneAuthIn(BaseModel):
     # валидность номера проверяет normalize_phone (400 invalid_phone)
     phone: str = Field(max_length=32)
+    # PIN входа для существующего номера (CA-002); на первом шаге пустой
+    pin: str = Field(default="", max_length=8)
+    # вход на `/`: новых номеров не создаём (404 account_not_found)
+    login_only: bool = False
     init_data: str = ""
 
 

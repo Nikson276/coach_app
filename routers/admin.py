@@ -19,6 +19,8 @@ from auth import (
     client_ip,
     format_phone,
     make_export_token,
+    pop_pin_flash,
+    put_pin_flash,
     read_admin_cookie,
     read_export_token,
     set_admin_cookie,
@@ -27,6 +29,7 @@ from auth import (
 from config import Settings
 from models import Account, Event, Member, Registration, utcnow
 from routers.pages import templates
+from services import accounts as accounts_service
 from services import exports as exports_service
 from services import google_drive
 from services.events import (
@@ -102,6 +105,13 @@ def _fmt_dt(value: Optional[datetime], settings: Settings) -> str:
         tz = ZoneInfo("Europe/Moscow")
     local = value.replace(tzinfo=ZoneInfo("UTC")).astimezone(tz)
     return local.strftime("%d.%m %H:%M")
+
+
+def _birth_year(birth_date: Optional[str]) -> str:
+    """Год рождения для реестра («2015»), пусто если не распознан."""
+    from services.registrations import normalize_birth_year
+
+    return normalize_birth_year(birth_date or "") or ""
 
 
 @router.get("")
@@ -287,6 +297,117 @@ async def activate_event(request: Request, event_id: int):
         event.is_active = True
         await session.commit()
     return admin_redirect(f"/admin/event/{event.id}", msg="Событие снова активно, приём заявок открыт")
+
+
+@router.get("/families")
+async def families_page(
+    request: Request, pin_token: Optional[str] = None, msg: Optional[str] = None
+):
+    """Реестр «Участники клуба» (CA-002, FR-9/FR-10): все семьи, поиск, сброс PIN.
+
+    Новый PIN прилетает в ?pin_token= — одноразовый случайный ключ, сам код
+    лежит 60 секунд в памяти процесса (см. put_pin_flash).
+    """
+    if not is_admin(request):
+        return RedirectResponse("/admin", status_code=303)
+    sessionmaker = request.app.state.sessionmaker
+    async with sessionmaker() as session:
+        result = await session.execute(
+            select(Account)
+            .options(selectinload(Account.members).selectinload(Member.registrations))
+            .order_by(Account.id)
+        )
+        accounts = result.unique().scalars().all()
+    families_view = []
+    members_total = 0
+    for account in accounts:
+        members_view = [
+            {"name": member.full_name, "year": _birth_year(member.birth_date)}
+            for member in account.members
+        ]
+        members_total += len(account.members)
+        search_parts = [account.phone, format_phone(account.phone)]
+        search_parts += [member["name"].lower() for member in members_view]
+        families_view.append(
+            {
+                "id": account.id,
+                "phone": format_phone(account.phone),
+                "phone_raw": account.phone,
+                "telegram": account.telegram_id is not None,
+                "members": members_view,
+                "has_registrations": any(m.registrations for m in account.members),
+                "search": " ".join(search_parts),
+            }
+        )
+
+    pin_flash = None
+    if pin_token:
+        popped = pop_pin_flash(pin_token)
+        if popped is not None:
+            account_id, pin = popped
+            phone = next(
+                (f["phone"] for f in families_view if f["id"] == account_id), ""
+            )
+            pin_flash = f"Новый PIN для номера {phone}: {pin}. Передайте его родителю."
+        else:
+            pin_flash = "Ссылка устарела — сгенерируйте PIN заново."
+    return templates.TemplateResponse(
+        request,
+        "admin_families.html",
+        {
+            "families": families_view,
+            "families_json": json.dumps(families_view, ensure_ascii=False).replace("<", "\\u003c"),
+            "families_count": len(families_view),
+            "members_total": members_total,
+            "pin_flash": pin_flash,
+            "msg": msg,
+        },
+    )
+
+
+@router.post("/families/{account_id}/reset-pin")
+async def family_reset_pin(request: Request, account_id: int):
+    """Сброс PIN семьи (FR-11): новый код, снятие блокировки, плашка по токену."""
+    settings: Settings = request.app.state.settings
+    if not is_admin(request):
+        return RedirectResponse("/admin", status_code=303)
+    sessionmaker = request.app.state.sessionmaker
+    async with sessionmaker() as session:
+        account = await session.get(Account, account_id)
+        if account is None:
+            return admin_redirect("/admin/families", msg="Семья не найдена")
+        pin = accounts_service.reset_pin(account)
+        await session.commit()
+        phone_pretty = format_phone(account.phone)
+    token = put_pin_flash(account_id, pin)
+    bot = request.app.state.bot
+    if bot is not None:
+        from bot import send_pin_to_admin
+
+        try:
+            await send_pin_to_admin(bot, settings, phone_pretty, pin)
+        except Exception:
+            logger.warning("Не удалось отправить PIN в Telegram (family %s)", account_id)
+    return RedirectResponse(f"/admin/families?pin_token={token}", status_code=303)
+
+
+@router.post("/families/{account_id}/delete")
+async def family_delete(request: Request, account_id: int):
+    """Удаление семьи без заявок (FR-15). Семья с заявками — отказ."""
+    if not is_admin(request):
+        return RedirectResponse("/admin", status_code=303)
+    sessionmaker = request.app.state.sessionmaker
+    async with sessionmaker() as session:
+        account = await session.get(Account, account_id)
+        if account is None:
+            return admin_redirect("/admin/families", msg="Семья не найдена")
+        if await accounts_service.family_has_registrations(session, account_id):
+            return admin_redirect(
+                "/admin/families", msg="У семьи есть заявки — удаление запрещено"
+            )
+        await session.delete(account)
+        await session.commit()
+    return admin_redirect("/admin/families", msg="Семья удалена")
 
 
 @router.get("/login")

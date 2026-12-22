@@ -159,3 +159,34 @@ def test_slugify():
     assert slug_is_valid("turnir-06-12")
     assert not slug_is_valid("Турнир!")
     assert not slug_is_valid("a")
+
+
+def test_parent_start_keyboard_https_only():
+    """FR-12: кнопка «Мои заявки» — только на https, как у тренера."""
+    from bot import parent_start_keyboard
+
+    settings = make_settings_stub(BASE_URL="http://testserver")
+    assert parent_start_keyboard(settings) is None
+
+    settings = make_settings_stub(BASE_URL="https://coach.example.com")
+    keyboard = parent_start_keyboard(settings)
+    assert keyboard is not None
+    assert keyboard.inline_keyboard[0][0].web_app.url == "https://coach.example.com/"
+
+
+def test_send_pin_to_admin_message():
+    import asyncio
+
+    from bot import send_pin_to_admin
+
+    settings = make_settings_stub()
+    sent = {}
+
+    class FakeBot:
+        async def send_message(self, **kwargs):
+            sent.update(kwargs)
+
+    asyncio.run(send_pin_to_admin(FakeBot(), settings, "+7 (999) 123-45-67", "1234"))
+    assert sent["chat_id"] == 4242
+    assert "1234" in sent["text"]
+    assert "Передайте его родителю" in sent["text"]

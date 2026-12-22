@@ -85,6 +85,26 @@ def admin_start_keyboard(settings: Settings) -> InlineKeyboardMarkup | None:
     )
 
 
+def parent_start_keyboard(settings: Settings) -> InlineKeyboardMarkup | None:
+    """Кнопка «Мои заявки» под /start родителя (CA-002, FR-12).
+
+    Как и web_app-кнопку тренера, Telegram принимает только на https:
+    при http (локальный запуск) кнопки нет.
+    """
+    if not settings.BASE_URL.startswith("https://"):
+        return None
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="📋 Мои заявки",
+                    web_app=WebAppInfo(url=f"{settings.BASE_URL}/"),
+                )
+            ]
+        ]
+    )
+
+
 router = Router()
 
 
@@ -133,7 +153,10 @@ async def cmd_start(message: Message, command: CommandObject, bot: Bot) -> None:
     else:
         await message.answer(
             "Привет! Здесь запись на мероприятия секции карате.\n"
-            "Ссылку на ближайшее событие пришлёт тренер."
+            "Нажмите «Мои заявки», чтобы увидеть свои записи,\n"
+            "или откройте ссылку на событие из чата группы.",
+            reply_markup=parent_start_keyboard(settings),
+            disable_web_page_preview=True,
         )
 
 
@@ -161,6 +184,19 @@ async def send_event_to_admin(bot: Bot, settings: Settings, event: Event) -> Non
         chat_id=settings.ADMIN_TG_ID,
         text=render_tg_post(event, settings, username),
         reply_markup=event_keyboard(settings, event, username),
+        disable_web_page_preview=True,
+    )
+
+
+async def send_pin_to_admin(bot: Bot, settings: Settings, phone_pretty: str, pin: str) -> None:
+    """Новый PIN семьи в ЛС тренеру (CA-002, FR-11).
+
+    Вызывающий код ловит исключения: сбой Telegram не должен ронять сброс PIN
+    (плашка в админке — основной канал).
+    """
+    await bot.send_message(
+        chat_id=settings.ADMIN_TG_ID,
+        text=f"Новый PIN для номера {phone_pretty}: <b>{pin}</b>. Передайте его родителю.",
         disable_web_page_preview=True,
     )
 
