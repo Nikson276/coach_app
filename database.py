@@ -81,6 +81,11 @@ def _migrate_sqlite(sync_conn) -> None:
             sync_conn.exec_driver_sql(
                 f"ALTER TABLE registrations ADD COLUMN {column} VARCHAR(100)"
             )
+    member_cols = {column["name"] for column in inspector.get_columns("members")}
+    if "is_archived" not in member_cols:  # CA-003: существующим — DEFAULT 0 (False)
+        sync_conn.exec_driver_sql(
+            "ALTER TABLE members ADD COLUMN is_archived BOOLEAN NOT NULL DEFAULT 0"
+        )
     account_cols = {column["name"] for column in inspector.get_columns("accounts")}
     pin_added = False
     if "pin_code" not in account_cols:  # CA-002

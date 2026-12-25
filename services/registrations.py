@@ -237,6 +237,11 @@ async def _process(
                 session.add(member)
                 await session.flush()
 
+        if member.is_archived:
+            # архивный профиль снова записан (active-событие): возвращаем (CA-003, FR-6/8)
+            member.is_archived = False
+            member.updated_at = utcnow()
+
         # храним только год (полная дата, если ввели, сворачивается в год)
         if item.birth_date:
             item.birth_date = normalize_birth_year(item.birth_date) or item.birth_date
@@ -319,6 +324,7 @@ async def family_cabinet_events(session: AsyncSession, account: Account) -> list
             cards[event.id] = card
         card["members"].append(
             {
+                "member_id": member.id,  # для бейджа «записан» в «Моих участниках» (CA-003)
                 "full_name": member.full_name,
                 "age": registration.age or "",
                 "weight": registration.weight or "",

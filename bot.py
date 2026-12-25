@@ -65,11 +65,12 @@ def event_keyboard(
 
 
 def admin_start_keyboard(settings: Settings) -> InlineKeyboardMarkup | None:
-    """Кнопка «Открыть кабинет» под /start тренера.
+    """Кнопки под /start тренера (CA-004): кабинет и его семья как родитель.
 
-    Ведёт на корень Mini App: тот определит по initData, что это тренер,
-    и сам откроет /admin. Telegram принимает web_app-кнопки только на https,
-    поэтому при http (локальный запуск) кнопки нет.
+    Ведут на корень Mini App (автомаршрут определит тренера и откроет /admin)
+    и на родительский ЛК /family (без автомаршрута). Telegram принимает
+    web_app-кнопки только на https, поэтому при http (локальный запуск)
+    кнопки нет.
     """
     if not settings.BASE_URL.startswith("https://"):
         return None
@@ -80,7 +81,13 @@ def admin_start_keyboard(settings: Settings) -> InlineKeyboardMarkup | None:
                     text="🛠 Открыть кабинет",
                     web_app=WebAppInfo(url=f"{settings.BASE_URL}/"),
                 )
-            ]
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🏠 Моя семья",
+                    web_app=WebAppInfo(url=f"{settings.BASE_URL}/family"),
+                )
+            ],
         ]
     )
 
@@ -145,6 +152,7 @@ async def cmd_start(message: Message, command: CommandObject, bot: Bot) -> None:
         await message.answer(
             "Привет! Это бот секции карате.\n\n"
             f"• Админка: {settings.BASE_URL}/admin\n"
+            f"• Моя семья (как родитель): {settings.BASE_URL}/family\n"
             "• «Опубликовать» в админке пришлёт пост сюда — переслать его в чат группы можно двумя тапами.\n\n"
             "Ссылку на запись родителям можно брать прямо из админки.",
             reply_markup=admin_start_keyboard(settings),

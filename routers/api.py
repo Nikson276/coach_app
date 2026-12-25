@@ -27,14 +27,17 @@ from schemas import (
     AdminTelegramLoginIn,
     AuthNeededOut,
     MemberIn,
+    MemberProfileIn,
     PhoneAuthIn,
     RegistrationSubmitOut,
     TelegramAuthIn,
     TgEntryIn,
 )
 from services import accounts as accounts_service
+from services import members as members_service
 from services import registrations as registrations_service
 from services.events import slug_is_valid
+from services.members import ActiveRegistrations, DuplicateName
 from services.registrations import MemberNotFound, RegistrationClosed
 
 router = APIRouter(prefix="/api")
@@ -208,6 +211,108 @@ async def logout(response: Response):
     return {"ok": True}
 
 
+# --- «Мои участники» в кабинете (CA-003) ---
+
+
+async def _require_family_account(request: Request, session: AsyncSession) -> Account:
+    """Cookie-сессия обязана указывать на живую семью."""
+    settings: Settings = request.app.state.settings
+    account_id = read_family_account_id(request, settings)
+    if account_id is None:
+        raise HTTPException(status_code=401, detail="not_authenticated")
+    account = await session.get(Account, account_id)
+    if account is None:
+        raise HTTPException(status_code=401, detail="not_authenticated")
+    return account
+
+
+async def _cabinet_response(request: Request, session: AsyncSession, account: Account) -> dict:
+    """Свежие данные кабинета: клиент обновляет экран ответом того же запроса."""
+    return await family_me(
+        request, session, None, account_id=account.id, include_events=True
+    )
+
+
+@router.post("/family/members")
+async def family_add_member(
+    payload: MemberProfileIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+):
+    """Новый профиль в «Мои участники» (FR-2); ФИО архивного возвращает его (FR-8а)."""
+    account = await _require_family_account(request, session)
+    errors = members_service.validate_profile(payload)
+    if errors:
+        return JSONResponse(status_code=422, content={"errors": errors})
+    try:
+        action = await members_service.add_member(session, account, payload)
+    except DuplicateName:
+        await session.rollback()
+        return JSONResponse(
+            status_code=422,
+            content={"errors": [
+                {"field": "full_name", "message": "Участник с таким ФИО уже есть в семье"}
+            ]},
+        )
+    await session.commit()
+    me = await _cabinet_response(request, session, account)
+    return {"ok": True, "action": action, **me}
+
+
+@router.post("/family/members/{member_id}/edit")
+async def family_edit_member(
+    member_id: int,
+    payload: MemberProfileIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+):
+    """Правка профиля (FR-3) с синхронизацией заявок активных событий (FR-7)."""
+    account = await _require_family_account(request, session)
+    errors = members_service.validate_profile(payload)
+    if errors:
+        return JSONResponse(status_code=422, content={"errors": errors})
+    try:
+        await members_service.update_member(session, account.id, member_id, payload)
+    except MemberNotFound:
+        await session.rollback()
+        raise HTTPException(status_code=404, detail="member_not_found")
+    except DuplicateName:
+        await session.rollback()
+        return JSONResponse(
+            status_code=422,
+            content={"errors": [
+                {"field": "full_name", "message": "Участник с таким ФИО уже есть в семье"}
+            ]},
+        )
+    await session.commit()
+    me = await _cabinet_response(request, session, account)
+    return {"ok": True, **me}
+
+
+@router.post("/family/members/{member_id}/delete")
+async def family_delete_member(
+    member_id: int,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+):
+    """Удаление/архивация профиля (FR-5); активные заявки блокируют (409 + список событий)."""
+    account = await _require_family_account(request, session)
+    try:
+        action = await members_service.delete_or_archive(session, account.id, member_id)
+    except MemberNotFound:
+        await session.rollback()
+        raise HTTPException(status_code=404, detail="member_not_found")
+    except ActiveRegistrations as exc:
+        await session.rollback()
+        return JSONResponse(
+            status_code=409,
+            content={"code": "has_active_registrations", "events": exc.events},
+        )
+    await session.commit()
+    me = await _cabinet_response(request, session, account)
+    return {"ok": True, "action": action, **me}
+
+
 @router.post("/events/{slug}/registrations")
 async def submit_registrations(
     slug: str,
@@ -301,12 +406,14 @@ async def tg_entry(
     response: Response,
     session: AsyncSession = Depends(get_session),
 ):
-    """Автомаршрут с лендинга `/` внутри Mini App (вызывает JS лендинга).
+    """Автомаршрут с лендинга `/` или из `/family` внутри Mini App (вызывает JS).
 
     initData приходит в URL-фрагменте и на сервер сам не попадает, поэтому
-    личность проверяем здесь: ссылка со startapp ведёт на событие, тренер
-    попадает в админку, привязанная семья авторизуется (cookie), остальные
-    остаются на заглушке с формой входа.
+    личность проверяем здесь. mode=auto: ссылка со startapp ведёт на событие,
+    тренер попадает в админку, привязанная семья авторизуется (cookie),
+    остальные остаются на заглушке с формой входа. mode=cabinet (CA-004,
+    «Моя семья» тренера): админ-ветка пропускается — работает только
+    родительский сценарий.
     """
     settings: Settings = request.app.state.settings
     data, reason = validate_init_data_detailed(
@@ -315,19 +422,20 @@ async def tg_entry(
     user = data.get("user") if data else None
     if user is None:
         logger.warning(
-            "tg-entry: отказ (%s): init_data=%d симв., start_param=%r",
+            "tg-entry: отказ (%s): init_data=%d симв., start_param=%r, mode=%s",
             reason,
             len(payload.init_data),
             payload.start_param or "",
+            payload.mode,
         )
         raise HTTPException(status_code=401, detail="invalid_init_data")
 
     user_id = user.get("id")
     start_param = payload.start_param.strip()
-    if start_param and slug_is_valid(start_param):
+    if payload.mode == "auto" and start_param and slug_is_valid(start_param):
         logger.info("tg-entry: user %s -> /e/%s", user_id, start_param)
         return {"redirect": f"/e/{start_param}"}
-    if user_id == settings.ADMIN_TG_ID:
+    if payload.mode == "auto" and user_id == settings.ADMIN_TG_ID:
         logger.info("tg-entry: user %s (админ) -> /admin", user_id)
         set_admin_cookie(response, settings)
         return {"redirect": "/admin"}

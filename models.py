@@ -67,6 +67,9 @@ class Member(Base):
     full_name: Mapped[str] = mapped_column(String(200))
     birth_date: Mapped[Optional[str]] = mapped_column(String(10))  # ДД.ММ.ГГГГ
     belt_kyu: Mapped[Optional[str]] = mapped_column(String(50))  # например "8 кю"
+    # архивный профиль (CA-003): скрыт из кабинета и форм записи, история заявок
+    # сохраняется; возвращается при повторном добавлении/записи с тем же ФИО
+    is_archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default=func.false())
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 

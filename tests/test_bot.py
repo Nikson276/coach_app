@@ -190,3 +190,13 @@ def test_send_pin_to_admin_message():
     assert sent["chat_id"] == 4242
     assert "1234" in sent["text"]
     assert "Передайте его родителю" in sent["text"]
+
+
+def test_admin_start_keyboard_has_family_button():
+    """CA-004: у тренера две кнопки — кабинет (/) и его семья (/family)."""
+    settings = make_settings_stub(BASE_URL="https://coach.example.com")
+    keyboard = admin_start_keyboard(settings)
+    assert keyboard is not None
+    rows = keyboard.inline_keyboard
+    assert rows[0][0].web_app.url == "https://coach.example.com/"
+    assert rows[1][0].web_app.url == "https://coach.example.com/family"
