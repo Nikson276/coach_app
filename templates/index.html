@@ -10,7 +10,14 @@
       <div class="card">
         <div class="row-between">
           <h1 class="h1">Мои заявки</h1>
-          <button type="button" class="btn-link" @click="logout()">выйти</button>
+          <span class="muted small">
+            <button
+              type="button" class="btn-link"
+              x-show="viewerAdmin" x-cloak
+              @click="goAdmin()"
+            >Кабинет тренера</button>
+            <button type="button" class="btn-link" @click="logout()">выйти</button>
+          </span>
         </div>
         <p class="muted small" x-text="me.phone"></p>
         <details class="pin-box">
@@ -21,12 +28,106 @@
         </details>
       </div>
 
-      <div class="card center" x-show="!events.active.length && !events.completed.length" x-cloak>
+      <div class="card center" x-show="!me.members.length && !events.active.length && !events.completed.length" x-cloak>
         <p class="muted">
           У вас пока нет активных записей. Перейдите по ссылке на мероприятие
           из чата группы, чтобы записаться.
         </p>
       </div>
+
+      {# ── Мои участники (CA-003, FR-1/FR-2) ────────────────────── #}
+      <div class="card">
+        <div class="row-between">
+          <h2 class="h2">Мои участники</h2>
+          <button
+            type="button" class="btn-link"
+            x-show="!adding && editingId === null" x-cloak
+            @click="openAdd()"
+          >+ Добавить участника</button>
+        </div>
+
+        <p class="muted small" x-show="notice" x-text="notice" x-cloak></p>
+
+        <p class="muted small" x-show="!me.members.length" x-cloak>
+          Список участников пуст. Добавьте ребенка или себя, чтобы быстрее
+          записываться на мероприятия.
+        </p>
+
+        <div class="stack-s" x-show="me.members.length">
+          <template x-for="m in me.members" :key="m.id">
+            <div>
+              <div class="member-line">
+                <span x-text="m.full_name"></span>
+                <span class="muted" x-show="memberYears(m)" x-text="memberYears(m)"></span>
+                <span class="badge badge-ok" x-show="isRegistered(m.id)" x-cloak>записан</span>
+                <span class="muted small" x-show="editingId !== m.id" x-cloak>
+                  <button type="button" class="btn-link" @click="openEdit(m)">Изменить</button>
+                  <button type="button" class="btn-link danger" @click="askDelete(m.id)">Удалить</button>
+                </span>
+              </div>
+
+              {# подтверждение удаления в строке (FR-4/FR-5) #}
+              <div class="confirm-row" x-show="deletingId === m.id" x-cloak>
+                <span class="muted small" x-text="'Удалить участника ' + m.full_name + ' из списка участников?'"></span>
+                <button type="button" class="btn btn-danger" @click="deleteMember(m)">Да, удалить</button>
+                <button type="button" class="btn btn-secondary" @click="deletingId = null; deleteError = null">Отмена</button>
+              </div>
+              <div class="field-error" x-show="deletingId === m.id && deleteError" x-cloak>
+                <p>Нельзя удалить участника, пока он записан на актуальное мероприятие.
+                  Сначала снимите его с участия:</p>
+                <p>
+                  <template x-for="ev in deleteError ? deleteError.events : []" :key="ev.slug">
+                    <a class="btn-link" :href="'/e/' + ev.slug" x-text="ev.title"></a>
+                  </template>
+                </p>
+                <p class="muted small"
+                   x-show="deleteError && deleteError.events.some((ev) => !ev.is_open)" x-cloak>
+                  На закрытые события снимет тренер.
+                </p>
+              </div>
+            </div>
+          </template>
+
+          {# inline-форма: добавление и правка (FR-2/FR-3) #}
+          <div class="fields" x-show="adding || editingId !== null" x-cloak>
+            <p class="muted small" x-show="adding">Новый участник</p>
+            <p class="muted small" x-show="!adding && editingId !== null">Изменяем данные участника</p>
+            <div class="field">
+              <label class="label">ФИ *</label>
+              <input
+                type="text" class="input" placeholder="Фамилия Имя" maxlength="200"
+                x-model="form.full_name" @keydown.enter="submitMemberForm()"
+              >
+              <p class="field-error" x-show="formErr('full_name')" x-text="formErr('full_name')"></p>
+            </div>
+            <div class="field">
+              <label class="label">Год рождения</label>
+              <input
+                type="text" inputmode="numeric" class="input"
+                placeholder="например, 2015" maxlength="10"
+                x-model="form.birth_date" @keydown.enter="submitMemberForm()"
+              >
+              <p class="field-error" x-show="formErr('birth_date')" x-text="formErr('birth_date')"></p>
+            </div>
+            <div class="field">
+              <label class="label">Кю / пояс</label>
+              <input
+                type="text" class="input" placeholder="например, 8 кю" maxlength="50"
+                x-model="form.belt_kyu" @keydown.enter="submitMemberForm()"
+              >
+            </div>
+            <div class="row-between">
+              <button type="button" class="btn btn-primary" @click="submitMemberForm()" :disabled="submitting">
+                <span x-show="!submitting" x-text="adding ? 'Добавить' : 'Сохранить'"></span>
+                <span x-show="submitting" x-cloak>Подождите…</span>
+              </button>
+              <button type="button" class="btn btn-secondary" @click="cancelForm()">Отмена</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <h2 class="h2" x-show="events.active.length" x-cloak>Актуальные</h2>
 
       {# актуальные события: кликабельные карточки (FR-5) #}
       <template x-for="card in events.active" :key="card.slug">

@@ -9,7 +9,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from auth import format_phone, read_family_account_id
+from auth import format_phone, read_admin_cookie, read_family_account_id
 from config import Settings
 from models import Account, Event, Member, Registration
 from services import registrations as registrations_service
@@ -72,7 +72,7 @@ async def family_me(
 
     result = await session.execute(
         select(Member)
-        .where(Member.account_id == account_id)
+        .where(Member.account_id == account_id, Member.is_archived.is_(False))
         .options(selectinload(Member.registrations))
         .order_by(Member.id)
     )
@@ -127,14 +127,37 @@ def bootstrap_json(payload: dict) -> str:
 
 @router.get("/")
 async def index(request: Request):
-    """Лендинг и кабинет родителя (CA-002). Прямая ссылка Mini App открывает /
-    с tgWebAppStartParam — сразу переходим на страницу события."""
+    """Лендинг и автоматический маршрут Mini App (CA-002/CA-004). Прямая ссылка
+    Mini App открывает / с tgWebAppStartParam — сразу переходим на страницу события;
+    JS лендинга всегда вызывает /api/tg-entry (mode=auto), поэтому тренер с семейной
+    cookie попадает в /admin, а не в кабинет."""
     start_param = request.query_params.get("tgWebAppStartParam") or request.query_params.get(
         "startapp"
     )
     if start_param:
         return RedirectResponse(f"/e/{start_param}", status_code=302)
-    # кабинет по cookie: данные семьи и её событий рендерим сразу (FR-3, FR-13)
+    return await _render_cabinet(request, entry_mode="auto")
+
+
+@router.get("/family")
+async def family_page(request: Request):
+    """Личный кабинет родителя по постоянному адресу (CA-004): без автомаршрута
+    админа — тренер открывает здесь свою семью («Моя семья» в админке и /start)."""
+    start_param = request.query_params.get("tgWebAppStartParam") or request.query_params.get(
+        "startapp"
+    )
+    if start_param:
+        return RedirectResponse(f"/e/{start_param}", status_code=302)
+    return await _render_cabinet(request, entry_mode="cabinet")
+
+
+async def _render_cabinet(request: Request, entry_mode: str):
+    """Кабинет родителя: данные семьи и событий по cookie (FR CA-002/CA-004).
+
+    viewer_admin — есть ли админ-cookie у читателя: только по нему в шапке
+    показывается ссылка «Кабинет тренера» (ADMIN_TG_ID клиенту не отдаём).
+    entry_mode уходит в JS, который решает, какой mode слать в /api/tg-entry.
+    """
     settings: Settings = request.app.state.settings
     me = None
     account_id = read_family_account_id(request, settings)
@@ -146,10 +169,15 @@ async def index(request: Request):
                 me = await family_me(
                     request, session, None, account_id=account.id, include_events=True
                 )
+    bootstrap = {
+        "me": me,
+        "viewer_admin": read_admin_cookie(request, settings),
+        "entry_mode": entry_mode,
+    }
     response = templates.TemplateResponse(
         request,
         "index.html",
-        {"bootstrap": bootstrap_json({"me": me})},
+        {"bootstrap": bootstrap_json(bootstrap)},
     )
     # лендинг — точка маршрутизации Mini App и персональные данные: не кэшируем
     response.headers["Cache-Control"] = "no-store"

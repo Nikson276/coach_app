@@ -27,6 +27,8 @@ function cabinetPage() {
   return {
     me,
     events: (me && me.events) || emptyEvents,
+    viewerAdmin: !!bootstrap.viewer_admin,
+    entryMode: bootstrap.entry_mode || "auto", // CA-004: auto для /, cabinet для /family
     entryStatus: "",
     phoneDisplay: "",
     phoneError: "",
@@ -34,6 +36,14 @@ function cabinetPage() {
     pinError: "",
     needPin: false,
     submitting: false,
+    // «Мои участники» (CA-003)
+    adding: false,
+    editingId: null,
+    deletingId: null,
+    form: { full_name: "", birth_date: "", belt_kyu: "" },
+    formErrors: {},
+    notice: "",
+    deleteError: null,
     tg: detectTelegram(),
 
     async init() {
@@ -43,16 +53,23 @@ function cabinetPage() {
           this.tg.expand();
         } catch (e) { /* старый клиент — не критично */ }
       }
-      if (this.me) return; // кабинет отрисован по cookie
-      // вне Telegram (ВК/Max/браузер) показываем заглушку и форму входа
-      if (!this.tg || !this.tg.initData) return;
-      // Mini App: автомаршрут — startapp ведёт на событие, тренер попадает в админку,
-      // привязанная семья авторизуется (после reload кабинет отрисуется)
+      if (this.tg && this.tg.initData) {
+        // Mini App: вызов выполняется ВСЕГДА (CA-004), даже когда кабинет уже
+        // отрисован по cookie — иначе тренер с семейной cookie не попадёт в /admin
+        await this.runTgEntry();
+        return;
+      }
+      // вне Telegram (ВК/Max/браузер): кабинет уже отрисован по cookie,
+      // иначе остаётся форма входа
+    },
+
+    async runTgEntry() {
       this.entryStatus = "Telegram: проверка входа…";
       try {
         const response = await postJSON("/api/tg-entry", {
           init_data: this.tg.initData,
           start_param: (this.tg.initDataUnsafe && this.tg.initDataUnsafe.start_param) || "",
+          mode: this.entryMode,
         });
         if (!response.ok) {
           this.entryStatus = "Сервер ответил " + response.status + " на /api/tg-entry";
@@ -64,7 +81,8 @@ function cabinetPage() {
           window.location.replace(data.redirect);
           return;
         }
-        if (data.authenticated) {
+        if (data.authenticated && !this.me) {
+          // cookie поставлена, но кабинет ещё не отрисован — перезагружаем
           window.location.reload();
           return;
         }
@@ -74,6 +92,28 @@ function cabinetPage() {
         this.entryStatus = "Нет связи с сервером — проверьте туннель и домен мини-аппа";
         console.warn("[tg-entry] сеть недоступна:", e);
       }
+    },
+
+    async goAdmin() {
+      // «Кабинет тренера» из кабинета (CA-004): через tg-entry обновляем
+      // админ-cookie и переходим по редиректу; при сбое — просто /admin
+      try {
+        if (this.tg && this.tg.initData) {
+          const response = await postJSON("/api/tg-entry", {
+            init_data: this.tg.initData,
+            start_param: "",
+            mode: "auto",
+          });
+          if (response.ok) {
+            const data = await response.json();
+            if (data.redirect) {
+              window.location.replace(data.redirect);
+              return;
+            }
+          }
+        }
+      } catch (e) { /* fallback ниже */ }
+      window.location.href = "/admin";
     },
 
     /* --- вход по телефону (+ PIN для существующего номера) --- */
@@ -151,6 +191,127 @@ function cabinetPage() {
       this.events = data.events || emptyEvents;
       this.needPin = false;
       this.pin = "";
+    },
+
+    /* --- «Мои участники» (CA-003) --- */
+
+    memberYears(m) {
+      return [m.birth_date ? m.birth_date + " г. р." : "", m.belt_kyu]
+        .filter(Boolean).join(" · ");
+    },
+
+    isRegistered(id) {
+      return this.events.active.some((card) =>
+        card.members.some((m) => m.member_id === id)
+      );
+    },
+
+    formErr(field) {
+      return this.formErrors[field] || "";
+    },
+
+    openAdd() {
+      this.adding = true;
+      this.editingId = null;
+      this.form = { full_name: "", birth_date: "", belt_kyu: "" };
+      this.formErrors = {};
+      this.notice = "";
+    },
+
+    openEdit(m) {
+      this.adding = false;
+      this.editingId = m.id;
+      this.form = {
+        full_name: m.full_name,
+        birth_date: m.birth_date || "",
+        belt_kyu: m.belt_kyu || "",
+      };
+      this.formErrors = {};
+      this.notice = "";
+    },
+
+    cancelForm() {
+      this.adding = false;
+      this.editingId = null;
+      this.formErrors = {};
+    },
+
+    async submitMemberForm() {
+      if (this.submitting) return;
+      this.formErrors = {};
+      this.submitting = true;
+      try {
+        const url = this.adding
+          ? "/api/family/members"
+          : `/api/family/members/${this.editingId}/edit`;
+        const response = await postJSON(url, this.form);
+        if (response.ok) {
+          const data = await response.json();
+          if (data.ok) {
+            const action = data.action;
+            this.applyMe(data);
+            this.cancelForm();
+            if (action === "revived") this.notice = "Профиль возвращён из архива.";
+            return;
+          }
+        }
+        if (response.status === 401) {
+          // сессия истекла: показываем форму входа
+          this.me = null;
+          this.events = emptyEvents;
+          return;
+        }
+        const data = await response.json().catch(() => ({}));
+        for (const err of data.errors || []) this.formErrors[err.field] = err.message;
+        if (!Object.keys(this.formErrors).length) {
+          this.formErrors.full_name = "Не получилось сохранить. Попробуйте ещё раз.";
+        }
+      } catch (e) {
+        this.formErrors.full_name = "Нет соединения. Проверьте интернет и попробуйте снова.";
+      } finally {
+        this.submitting = false;
+      }
+    },
+
+    askDelete(id) {
+      this.deletingId = this.deletingId === id ? null : id;
+      this.deleteError = null;
+    },
+
+    async deleteMember(m) {
+      if (this.submitting) return;
+      this.submitting = true;
+      try {
+        const response = await postJSON(`/api/family/members/${m.id}/delete`, {});
+        if (response.ok) {
+          const data = await response.json();
+          if (data.ok) {
+            const action = data.action;
+            this.applyMe(data);
+            this.deletingId = null;
+            this.deleteError = null;
+            if (action === "archived") {
+              this.notice = "Участник скрыт из списка — его заявки в архиве сохранены.";
+            }
+            return;
+          }
+        }
+        if (response.status === 401) {
+          this.me = null;
+          this.events = emptyEvents;
+          return;
+        }
+        const data = await response.json().catch(() => ({}));
+        if (data.code === "has_active_registrations") {
+          this.deleteError = { events: data.events || [] };
+          return;
+        }
+        this.notice = "Не получилось удалить. Попробуйте ещё раз.";
+      } catch (e) {
+        this.notice = "Нет соединения. Проверьте интернет и попробуйте снова.";
+      } finally {
+        this.submitting = false;
+      }
     },
 
     async logout() {

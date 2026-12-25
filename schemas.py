@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -30,10 +30,15 @@ class AdminTelegramLoginIn(BaseModel):
 
 
 class TgEntryIn(BaseModel):
-    """Вход из Mini App на лендинг `/`: initData + параметр startapp (если был)."""
+    """Вход из Mini App на `/` или `/family`: initData + параметр startapp (если был).
+
+    mode: auto — автомаршрут (админ → /admin); cabinet — родительский ЛК без
+    админ-ветки (CA-004, кнопка «Моя семья» тренера).
+    """
 
     init_data: str = ""
     start_param: str = Field(default="", max_length=64)
+    mode: Literal["auto", "cabinet"] = "auto"
 
 
 class MemberIn(BaseModel):
@@ -55,6 +60,20 @@ class MemberIn(BaseModel):
         "full_name", "birth_date", "belt_kyu", "age", "weight", "height_size", "comment",
         "club", "coach", "city",
     )
+    @classmethod
+    def _strip(cls, value: str) -> str:
+        return " ".join(value.split())
+
+
+class MemberProfileIn(BaseModel):
+    """Профиль участника из «Моих участников» (CA-003): ФИО обязательно,
+    год рождения и пояс — по желанию."""
+
+    full_name: str = Field(max_length=200)
+    birth_date: str = Field(default="", max_length=10)
+    belt_kyu: str = Field(default="", max_length=50)
+
+    @field_validator("full_name", "birth_date", "belt_kyu")
     @classmethod
     def _strip(cls, value: str) -> str:
         return " ".join(value.split())

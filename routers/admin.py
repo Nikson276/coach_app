@@ -285,7 +285,9 @@ async def complete_event(request: Request, event_id: int):
 @router.post("/events/{event_id}/activate")
 async def activate_event(request: Request, event_id: int):
     """Вернуть из архива в активные и снова открыть приём заявок
-    (зеркально к «Завершить», который приём закрывает)."""
+    (зеркально к «Завершить», который приём закрывает). Участники события,
+    ушедшие в архив, возвращаются — иначе скрытый профиль остался бы в списке
+    активного события (CA-003, FR-8в)."""
     if not is_admin(request):
         return RedirectResponse("/admin", status_code=303)
     sessionmaker = request.app.state.sessionmaker
@@ -295,6 +297,13 @@ async def activate_event(request: Request, event_id: int):
             return admin_redirect("/admin", msg="Событие не найдено")
         event.status = "active"
         event.is_active = True
+        archived_members = await session.execute(
+            select(Member)
+            .join(Registration, Registration.member_id == Member.id)
+            .where(Registration.event_id == event.id, Member.is_archived.is_(True))
+        )
+        for member in archived_members.scalars():
+            member.is_archived = False
         await session.commit()
     return admin_redirect(f"/admin/event/{event.id}", msg="Событие снова активно, приём заявок открыт")
 
@@ -322,7 +331,11 @@ async def families_page(
     members_total = 0
     for account in accounts:
         members_view = [
-            {"name": member.full_name, "year": _birth_year(member.birth_date)}
+            {
+                "name": member.full_name,
+                "year": _birth_year(member.birth_date),
+                "archived": member.is_archived,  # CA-003, FR-9: пометка «в архиве»
+            }
             for member in account.members
         ]
         members_total += len(account.members)
