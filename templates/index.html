@@ -81,41 +81,43 @@
             </div>
           </template>
 
-          {# inline-форма: добавление и правка (FR-2/FR-3) #}
-          <div class="fields" x-show="adding || editingId !== null" x-cloak>
-            <p class="muted small" x-show="adding">Новый участник</p>
-            <p class="muted small" x-show="!adding && editingId !== null">Изменяем данные участника</p>
-            <div class="field">
-              <label class="label">ФИ *</label>
-              <input
-                type="text" class="input" placeholder="Фамилия Имя" maxlength="200"
-                x-model="form.full_name" @keydown.enter="submitMemberForm()"
-              >
-              <p class="field-error" x-show="formErr('full_name')" x-text="formErr('full_name')"></p>
-            </div>
-            <div class="field">
-              <label class="label">Год рождения</label>
-              <input
-                type="text" inputmode="numeric" class="input"
-                placeholder="например, 2015" maxlength="10"
-                x-model="form.birth_date" @keydown.enter="submitMemberForm()"
-              >
-              <p class="field-error" x-show="formErr('birth_date')" x-text="formErr('birth_date')"></p>
-            </div>
-            <div class="field">
-              <label class="label">Кю / пояс</label>
-              <input
-                type="text" class="input" placeholder="например, 8 кю" maxlength="50"
-                x-model="form.belt_kyu" @keydown.enter="submitMemberForm()"
-              >
-            </div>
-            <div class="row-between">
-              <button type="button" class="btn btn-primary" @click="submitMemberForm()" :disabled="submitting">
-                <span x-show="!submitting" x-text="adding ? 'Добавить' : 'Сохранить'"></span>
-                <span x-show="submitting" x-cloak>Подождите…</span>
-              </button>
-              <button type="button" class="btn btn-secondary" @click="cancelForm()">Отмена</button>
-            </div>
+          {# inline-форма: добавление и правка (FR-2/FR-3). Вне блока списка,
+             чтобы открывалась и когда участников ещё нет #}
+        </div>
+
+        <div class="fields" x-show="adding || editingId !== null" x-cloak>
+          <p class="muted small" x-show="adding">Новый участник</p>
+          <p class="muted small" x-show="!adding && editingId !== null">Изменяем данные участника</p>
+          <div class="field">
+            <label class="label">ФИ *</label>
+            <input
+              type="text" class="input" placeholder="Фамилия Имя" maxlength="200"
+              x-model="form.full_name" @keydown.enter="submitMemberForm()"
+            >
+            <p class="field-error" x-show="formErr('full_name')" x-text="formErr('full_name')"></p>
+          </div>
+          <div class="field">
+            <label class="label">Год рождения</label>
+            <input
+              type="text" inputmode="numeric" class="input"
+              placeholder="например, 2015" maxlength="10"
+              x-model="form.birth_date" @keydown.enter="submitMemberForm()"
+            >
+            <p class="field-error" x-show="formErr('birth_date')" x-text="formErr('birth_date')"></p>
+          </div>
+          <div class="field">
+            <label class="label">Кю / пояс</label>
+            <input
+              type="text" class="input" placeholder="например, 8 кю" maxlength="50"
+              x-model="form.belt_kyu" @keydown.enter="submitMemberForm()"
+            >
+          </div>
+          <div class="row-between">
+            <button type="button" class="btn btn-primary" @click="submitMemberForm()" :disabled="submitting">
+              <span x-show="!submitting" x-text="adding ? 'Добавить' : 'Сохранить'"></span>
+              <span x-show="submitting" x-cloak>Подождите…</span>
+            </button>
+            <button type="button" class="btn btn-secondary" @click="cancelForm()">Отмена</button>
           </div>
         </div>
       </div>
