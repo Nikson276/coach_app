@@ -18,6 +18,7 @@
   <section class="card center" x-show="step === 'closed'">
     <div class="emoji">🔒</div>
     <p class="muted">Приём заявок на это событие закрыт.<br>Если нужно изменить запись — напишите тренеру.</p>
+    <a class="btn btn-secondary" href="/family">ЛК Участника</a>
   </section>
 
   {# ── Шаг: телефон (для существующего номера — ещё и PIN, CA-002) ── #}
@@ -293,6 +294,7 @@
     </ul>
     <p class="muted small">Изменить данные можно по этой же ссылке.</p>
     <button type="button" class="btn btn-secondary" @click="backToMembers()">Изменить заявку</button>
+    <a class="btn btn-secondary" href="/family">ЛК Участника</a>
   </section>
 
   {# ── Ошибка ──────────────────────────────────────────────────── #}
