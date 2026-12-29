@@ -1,23 +1,27 @@
 {% extends "base.html" %}
-{% block title %}{{ "Архив событий" if archived else "Кабинет тренера" }}{% endblock %}
+{% block title %}{{ "Архив событий" if archived else "ЛК Тренера" }}{% endblock %}
 {% block body %}
 <main class="page page-narrow">
   {% if msg %}
   <div class="flash" role="status">{{ msg }}</div>
   {% endif %}
 
+  <div class="row-between">
+    <h1 class="h1">ЛК Тренера</h1>
+    {% if not archived %}
+    <form method="post" action="/admin/logout">
+      <button class="btn-link" type="submit">выйти</button>
+    </form>
+    {% endif %}
+  </div>
+
   {% if archived %}
   <p><a class="btn-link" href="/admin">← К активным событиям</a></p>
   {% endif %}
 
   <section class="card">
-    <div class="row-between">
-      <h1 class="h1">{{ "Архив событий" if archived else "События" }}</h1>
-      {% if not archived %}
-      <form method="post" action="/admin/logout">
-        <button class="btn-link" type="submit">выйти</button>
-      </form>
-      {% endif %}
+    <div class="card-head">
+      <h2 class="h2">{{ "Архив событий" if archived else "События" }}</h2>
     </div>
 
     {% if events %}
@@ -41,17 +45,19 @@
     {% endif %}
 
     {% if not archived %}
-    <p class="archive-row">
+    <div class="archive-row">
       <a class="btn btn-secondary" href="/admin/archive">Архив событий{% if archived_count %} ({{ archived_count }}){% endif %}</a>
       <a class="btn btn-secondary" href="/admin/families">Участники клуба</a>
-      <a class="btn btn-secondary" href="/family" title="Личный кабинет родителя: ваши участники и заявки">Моя семья</a>
-    </p>
+      <a class="btn btn-secondary" href="/family" title="ЛК Участника: ваши участники и заявки">ЛК Участника</a>
+    </div>
     {% endif %}
   </section>
 
   {% if not archived %}
   <section class="card">
-    <h2 class="h2">Создать новое событие</h2>
+    <div class="card-head">
+      <h2 class="h2">Создать новое событие</h2>
+    </div>
     <form method="post" action="/admin/events" class="stack-s">
       <div class="field">
         <label class="label">Название *</label>

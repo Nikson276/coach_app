@@ -41,7 +41,9 @@
 
   {# ── Публикация ──────────────────────────────────────────────── #}
   <section class="card">
-    <h2 class="h2">Опубликовать</h2>
+    <div class="card-head">
+      <h2 class="h2">Опубликовать</h2>
+    </div>
     <div class="stack-s">
       <button class="btn btn-secondary" type="button" @click="copy('vkPost')">
         <span x-show="copied !== 'vkPost'">Скопировать текст и ссылку для ВК / Max</span>
@@ -62,7 +64,7 @@
 
   {# ── Список участников ───────────────────────────────────────── #}
   <section class="card">
-    <div class="row-between">
+    <div class="card-head">
       <h2 class="h2">Участники</h2>
       <button class="btn btn-secondary btn-inline" type="button" @click="copy('chatList')">
         <span x-show="copied !== 'chatList'">Скопировать списком для чата</span>
@@ -159,7 +161,9 @@
 
   {# ── Экспорт ─────────────────────────────────────────────────── #}
   <section class="card">
-    <h2 class="h2">Экспорт</h2>
+    <div class="card-head">
+      <h2 class="h2">Экспорт</h2>
+    </div>
     <div class="stack-s">
       <button class="btn btn-secondary" type="button" @click="exportXlsx()">Скачать Excel (.xlsx)</button>
       <form method="post" action="/admin/event/{{ event.id }}/export/google">

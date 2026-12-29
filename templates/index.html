@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Мои заявки{% endblock %}
+{% block title %}ЛК Участника{% endblock %}
 {% block body %}
 <script>window.BOOTSTRAP = {{ bootstrap | safe }};</script>
 <main class="page" x-data="cabinetPage()" x-cloak>
@@ -7,18 +7,18 @@
   {# ── Кабинет семьи (CA-002, FR-3/FR-4/FR-13) ─────────────────── #}
   <template x-if="me">
     <section class="stack">
+      <div class="row-between">
+        <h1 class="h1">ЛК Участника</h1>
+        <button type="button" class="btn-link" @click="logout()">выйти</button>
+      </div>
+
+      <button
+        type="button" class="btn btn-secondary"
+        x-show="viewerAdmin" x-cloak
+        @click="goAdmin()"
+      >ЛК Тренера</button>
+
       <div class="card">
-        <div class="row-between">
-          <h1 class="h1">Мои заявки</h1>
-          <span class="muted small">
-            <button
-              type="button" class="btn-link"
-              x-show="viewerAdmin" x-cloak
-              @click="goAdmin()"
-            >Кабинет тренера</button>
-            <button type="button" class="btn-link" @click="logout()">выйти</button>
-          </span>
-        </div>
         <p class="muted small" x-text="me.phone"></p>
         <details class="pin-box">
           <summary>Показать PIN для входа с другого устройства</summary>
@@ -28,16 +28,9 @@
         </details>
       </div>
 
-      <div class="card center" x-show="!me.members.length && !events.active.length && !events.completed.length" x-cloak>
-        <p class="muted">
-          У вас пока нет активных записей. Перейдите по ссылке на мероприятие
-          из чата группы, чтобы записаться.
-        </p>
-      </div>
-
       {# ── Мои участники (CA-003, FR-1/FR-2) ────────────────────── #}
       <div class="card">
-        <div class="row-between">
+        <div class="card-head">
           <h2 class="h2">Мои участники</h2>
           <button
             type="button" class="btn-link"
@@ -127,7 +120,14 @@
         </div>
       </div>
 
-      <h2 class="h2" x-show="events.active.length" x-cloak>Актуальные</h2>
+      <h2 class="h2">Мои заявки</h2>
+
+      <div class="card center" x-show="!events.active.length && !events.completed.length" x-cloak>
+        <p class="muted">
+          У вас пока нет активных записей. Перейдите по ссылке на мероприятие
+          из чата группы, чтобы записаться.
+        </p>
+      </div>
 
       {# актуальные события: кликабельные карточки (FR-5) #}
       <template x-for="card in events.active" :key="card.slug">
