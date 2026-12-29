@@ -5,7 +5,7 @@
 спортсменов. Все заявки стекаются в **одну базу**, поэтому тренер получает
 единый список, а повторные записи не создают дублей.
 
-## Схема
+## Схема записи
 
 ```mermaid
 flowchart TD
@@ -44,6 +44,42 @@ flowchart TD
     class LINK,PAGE,DB,LIST core
     class CHAT,XLSX out
     class DRIVE drive
+```
+
+## Схема ЛК Родителя
+
+Кабинет «ЛК Участника» — экран родителя на `/` и `/family`: профиль семьи
+(телефон и PIN), «Мои участники» и «Мои заявки» с переходом в форму события.
+Тренеру в этом же экране дополнительно видна кнопка «ЛК Тренера».
+
+```mermaid
+flowchart TD
+    ENTRY["🚪 Как попасть<br/>ссылка от тренера, «Мои заявки» в боте,<br/>кнопка «ЛК Участника» на событии"]
+    AUTH["🔑 Вход — один раз<br/>в Telegram система узнаёт сама (initData),<br/>в браузере — телефон + PIN"]
+    HOME["🏠 ЛК Участника<br/>шапка с «выйти», дальше разделы"]
+    PIN["👤 Профиль семьи<br/>телефон и PIN под спойлером —<br/>вход с нового устройства"]
+    MEMBERS["👥 Мои участники<br/>добавить / изменить / удалить профиль;<br/>записанного на актуальное событие удалить нельзя"]
+    CLAIMS["📋 Мои заявки<br/>активные события — карточками,<br/>завершённые — спойлером"]
+    EVENT["📝 Форма события<br/>изменить данные или снять участника,<br/>пока приём заявок открыт"]
+    ADMIN["🎓 ЛК Тренера<br/>видна только тренеру"]
+
+    ENTRY --> AUTH
+    AUTH --> HOME
+    HOME --> PIN
+    HOME --> MEMBERS
+    HOME --> CLAIMS
+    CLAIMS -->|"клик по карточке события"| EVENT
+    EVENT -->|"после сохранения заявки"| CLAIMS
+    HOME -->|"кнопка «ЛК Тренера»"| ADMIN
+
+    classDef entry fill:#bfdbfe,stroke:#1d4ed8,color:#0c1420,stroke-width:2px
+    classDef home fill:#bbf7d0,stroke:#15803d,color:#0a1a0f,stroke-width:2px
+    classDef section fill:#e9d5ff,stroke:#7e22ce,color:#191024,stroke-width:2px
+    classDef admin fill:#fbbf24,stroke:#92400e,color:#1c1917,stroke-width:2px
+    class ENTRY,AUTH entry
+    class HOME home
+    class PIN,MEMBERS,CLAIMS,EVENT section
+    class ADMIN admin
 ```
 
 ## Откуда родитель попадает на запись

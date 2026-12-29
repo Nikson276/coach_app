@@ -59,7 +59,9 @@
           hook.doneEach(function () {
             if (!window.mermaid) return;
             try {
-              window.mermaid.initialize({ startOnLoad: false });
+              // securityLevel 'loose': при дефолтном strict mermaid санитизирует
+              // HTML в подписях узлов — теги <br/> выводятся текстом
+              window.mermaid.initialize({ startOnLoad: false, securityLevel: 'loose' });
               window.mermaid.run({ querySelector: 'pre code.language-mermaid' });
             } catch (e) {
               console.warn('mermaid:', e);

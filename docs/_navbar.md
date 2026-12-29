@@ -4,5 +4,5 @@
 
   * [Главная](/)
   * [Features](/features/index.md)
-  * [Event Schema](/scheme.md)
+  * [Схемы](/scheme.md)
 
