@@ -60,6 +60,12 @@
   .stack { @apply flex flex-col gap-4; }
   .stack-s { @apply flex flex-col gap-3; }
 
+  /* шапка карточки: заголовок (+ действие) и тонкая линия-отделитель (CA-006) */
+  .card-head {
+    @apply flex flex-wrap items-center justify-between gap-2 pb-2 mb-3 border-b;
+    border-color: var(--line);
+  }
+
   .badge {
     @apply rounded-full px-2.5 py-1 text-xs font-medium;
     color: var(--muted);
@@ -154,6 +160,8 @@
   .event-link + .event-link { border-top: 1px solid var(--line); }
   .event-title { @apply font-medium; color: var(--link); }
   .phone-link { color: var(--link); }
+  /* навигационные кнопки внизу карточки «События» (CA-006) */
+  .archive-row { @apply mt-3 flex flex-col gap-2; }
 
   /* ── Личный кабинет родителя на `/` (CA-002) ── */
   .event-card { @apply flex flex-col gap-1.5; }

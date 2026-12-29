@@ -22,7 +22,9 @@
 
   {# ── Шаг: телефон (для существующего номера — ещё и PIN, CA-002) ── #}
   <section class="card" x-show="step === 'phone'" x-cloak>
-    <h2 class="h2">Ваш номер телефона</h2>
+    <div class="card-head">
+      <h2 class="h2">Ваш номер телефона</h2>
+    </div>
     <p class="muted">
       Тренер увидит его для связи. Если вы уже записывались — введите код доступа.
     </p>
@@ -57,7 +59,9 @@
         Сохраните его. Если забудете — код можно восстановить через тренера.
       </div>
       <div class="card">
-        <h2 class="h2">Кого записываем</h2>
+        <div class="card-head">
+          <h2 class="h2">Кого записываем</h2>
+        </div>
         <p class="muted small">
           Отметьте участников и заполните поля. Свою заявку можно
           изменить по этой же ссылке в любой момент: сняли галочку у
@@ -260,7 +264,7 @@
         <span x-show="submitting" x-cloak>Отправляем…</span>
       </button>
       <p class="center-text">
-        <a class="btn btn-secondary" href="/family">Личный кабинет</a>
+        <a class="btn btn-secondary" href="/family">ЛК Участника</a>
       </p>
       <p class="muted small center-text" x-show="phone" x-cloak>
         Вы вошли под номером <strong x-text="phone"></strong>

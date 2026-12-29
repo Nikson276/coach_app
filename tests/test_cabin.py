@@ -151,7 +151,7 @@ def test_family_page_startapp_redirects(client):
 
 
 def test_family_page_viewer_admin_flag(client):
-    """/family knows про админ-cookie: ссылка «Кабинет тренера» только тренеру."""
+    """/family knows про админ-cookie: кнопка «ЛК Тренера» только тренеру."""
     register_family(client)
     assert _bootstrap(client.get("/family").text)["viewer_admin"] is False
     admin_login(client)  # admin-cookie добавляется, семейная остаётся
@@ -211,10 +211,10 @@ def test_tg_entry_auto_mode_still_routes_admin(client):
 
 
 def test_event_page_has_cabinet_link(client):
-    """CA-005: на странице события есть кнопка «Личный кабинет» -> /family."""
+    """CA-005/CA-006: на странице события есть кнопка «ЛК Участника» -> /family."""
     admin_login(client)
     create_event(client, "Турнир", slug="cabinet-link")
     page = client.get("/e/cabinet-link")
     assert page.status_code == 200
-    assert "Личный кабинет" in page.text
+    assert "ЛК Участника" in page.text
     assert 'href="/family"' in page.text
