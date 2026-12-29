@@ -59,8 +59,10 @@
           hook.doneEach(function () {
             if (!window.mermaid) return;
             try {
-              // securityLevel 'loose': при дефолтном strict mermaid санитизирует
-              // HTML в подписях узлов — теги <br/> выводятся текстом
+              // Переносы строк в подписях узлов схем — реальными переводами
+              // строки (см. комментарий в scheme.md), теги <br/> не используем:
+              // у рендера GitHub html в подписях выключен. securityLevel 'loose'
+              // оставлен на случай старых версий mermaid, где strict экранирует html.
               window.mermaid.initialize({ startOnLoad: false, securityLevel: 'loose' });
               window.mermaid.run({ querySelector: 'pre code.language-mermaid' });
             } catch (e) {
